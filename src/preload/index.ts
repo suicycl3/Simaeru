@@ -1,9 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DictionaryView, PurchaseStats, RaceData, RaceOptions, StatsFilter } from '@shared/purchaseStats';
+import type { DictionaryView, PurchaseStats, RaceData, RaceOptions, StatsFilter, UsageStats } from '@shared/purchaseStats';
 import type { ExportOptions } from '@shared/statsExport';
+import type { PlayKind, PlayTimeSummary } from '@shared/playTime';
 import type { DictionaryEdit, TagRuleOverrides } from '@shared/tagRules';
 import type {
   CompilationCandidate,
+  PatchBaseCandidate,
+  PatchStatus,
   CompilationInfo,
   CompilationOverrideAction,
   ProductBrief,
@@ -332,6 +335,8 @@ const api = {
   stats: {
     summary: (filter: StatsFilter): Promise<PurchaseStats> => ipcRenderer.invoke('stats:summary', filter),
     race: (options: RaceOptions): Promise<RaceData> => ipcRenderer.invoke('stats:race', options),
+    /** 利用時間の集計（期間は使った月で絞る） */
+    usage: (filter: StatsFilter): Promise<UsageStats> => ipcRenderer.invoke('stats:usage', filter),
     tagRules: (): Promise<TagRuleOverrides> => ipcRenderer.invoke('stats:tagRules'),
     /** 一覧のカードに出すタグを決めるための上書き（宣伝文句も含む） */
     attributeRules: (): Promise<TagRuleOverrides> => ipcRenderer.invoke('stats:attributeRules'),
@@ -373,6 +378,34 @@ const api = {
     put: (url: string, data: Uint8Array): Promise<boolean> => ipcRenderer.invoke('thumbs:put', url, data)
   },
 
+  /** 利用時間（ゲーム・内部ビューア） */
+  play: {
+    summary: (productRef: number): Promise<PlayTimeSummary> => ipcRenderer.invoke('play:summary', productRef),
+    settings: (): Promise<{ enabled: boolean }> => ipcRenderer.invoke('play:settings'),
+    setEnabled: (on: boolean): Promise<{ enabled: boolean }> => ipcRenderer.invoke('play:setEnabled', on),
+    /** その作品の記録を消す（確かめてから） */
+    clear: (productRef: number): Promise<PlayTimeSummary> => ipcRenderer.invoke('play:clear', productRef)
+  },
+
+  /** 内部ビューアで見ている・再生している時間（使っている間 beat を送り、やめたら end） */
+  usage: {
+    beat: (productRef: number, kind: PlayKind): Promise<void> => ipcRenderer.invoke('usage:beat', productRef, kind),
+    end: (productRef: number, kind: PlayKind, at: number): Promise<void> => ipcRenderer.invoke('usage:end', productRef, kind, at)
+  },
+
+  /** 追加パッチ・DLC を本体に当てる */
+  patch: {
+    status: (productRef: number): Promise<PatchStatus> => ipcRenderer.invoke('patch:status', productRef),
+    /** 当てる本体の候補（近い順） */
+    candidates: (patchRef: number): Promise<PatchBaseCandidate[]> => ipcRenderer.invoke('patch:candidates', patchRef),
+    link: (patchRef: number, baseRef: number): Promise<PatchStatus> => ipcRenderer.invoke('patch:link', patchRef, baseRef),
+    unlink: (patchRef: number): Promise<PatchStatus> => ipcRenderer.invoke('patch:unlink', patchRef),
+    /** 当てる（exe 型は確かめてからアップデータを起動する） */
+    apply: (patchRef: number): Promise<{ status: PatchStatus; message: string | null }> => ipcRenderer.invoke('patch:apply', patchRef),
+    /** 重ねる型を外す */
+    undo: (patchRef: number): Promise<{ status: PatchStatus; message: string | null }> => ipcRenderer.invoke('patch:undo', patchRef)
+  },
+
   /** インストール・起動（Phase 2） */
   install: {
     /** DMM Player（動画の公式プレイヤー）が入っているか */
@@ -394,6 +427,9 @@ const api = {
     linkExisting: (productRef: number, program: InstalledProgram, exe: string | null): Promise<Product | null> =>
       ipcRenderer.invoke('install:linkExisting', productRef, program, exe),
     unlink: (productRef: number): Promise<Product | null> => ipcRenderer.invoke('install:unlink', productRef),
+    /** 導入済みプログラムと紐付けた作品を、そのソフトのアンインストーラでアンインストールする（確かめてから）。登録が消えたら紐付けも外す */
+    uninstall: (productRef: number): Promise<{ product: Product | null; result: 'removed' | 'kept' | 'canceled' }> =>
+      ipcRenderer.invoke('install:uninstall', productRef),
     launch: (productRef: number): Promise<Product | null> => ipcRenderer.invoke('install:launch', productRef),
     /** DMM GAMES PLAYER が入っているか・入っているゲーム（作品に近い順） */
     dgpStatus: (productRef: number): Promise<DgpStatus> => ipcRenderer.invoke('install:dgpStatus', productRef),
@@ -462,6 +498,8 @@ const api = {
       subscribe('library:filesChanged', cb),
     /** 紐付け・起動などで、作品の状態（未インストールの件数・最近起動した順）が変わった */
     libraryChanged: (cb: (p: { productRef: number | null }) => void): (() => void) => subscribe('library:changed', cb),
+    /** ゲームを遊び始めた・やめた */
+    playChanged: (cb: (p: { productRef: number }) => void): (() => void) => subscribe('play:changed', cb),
     playlistsChanged: (cb: (p: { playlists: Playlist[] }) => void): (() => void) => subscribe('playlists:changed', cb),
     /** 総集編の収録作品を読み取り直した・手で直した */
     compilationsChanged: (cb: (p: { count: number | null }) => void): (() => void) =>

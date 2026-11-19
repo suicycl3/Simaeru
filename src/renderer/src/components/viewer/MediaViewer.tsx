@@ -10,6 +10,7 @@ import { t } from '@shared/i18n';
 import { activeCueText, formatBytes } from '../../lib/format';
 import { matchesMedia, useSubtitleCues } from '../../lib/useSubtitles';
 import { IN_POPUP } from '../../lib/popup';
+import { useUsageTimer, useViewingTimer } from '../../lib/usageTimer';
 
 /** 同じ内容を別ウィンドウで開き、ここ（本体の中のビューア）は閉じる */
 function popout(kind: 'images' | 'pdf' | 'video', product: Product, entryUrl: string | undefined, onClose: () => void): void {
@@ -119,6 +120,8 @@ function SharpenFilters(): JSX.Element {
 }
 
 function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mode'>): JSX.Element {
+  // 見ている時間（窓が見えていて、しばらく操作がある間）
+  useViewingTimer(product.id);
   // フォルダ（差分・サイズ違いなど）で分ける
   const folders = useMemo(() => {
     const map = new Map<string, ContentEntry[]>();
@@ -652,6 +655,7 @@ function StageImage({
 // ── PDF ──────────────────────────────────────────────────
 
 function PdfViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mode'>): JSX.Element {
+  useViewingTimer(product.id);
   const [idx, setIdx] = useState(startIndex ?? 0);
   const entry = entries[idx];
   useEffect(() => {
@@ -687,6 +691,9 @@ function PdfViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mode'
 
 function VideoViewer({ product, entries, startIndex, subtitles = [], onClose }: Omit<Props, 'mode'>): JSX.Element {
   const [idx, setIdx] = useState(startIndex ?? 0);
+  // 再生している時間（一時停止中は数えない）
+  const [playing, setPlaying] = useState(false);
+  useUsageTimer(product.id, 'watch', playing);
   const entry = entries[idx];
   const ref = useRef<HTMLVideoElement>(null);
 
@@ -786,7 +793,19 @@ function VideoViewer({ product, entries, startIndex, subtitles = [], onClose }: 
       <div className="stage">
         {playable ? (
           <>
-            <video ref={ref} className="stage__video" src={entry.url} controls autoPlay onEnded={() => idx + 1 < entries.length && setIdx(idx + 1)} />
+            <video
+              ref={ref}
+              className="stage__video"
+              src={entry.url}
+              controls
+              autoPlay
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onEnded={() => {
+                setPlaying(false);
+                if (idx + 1 < entries.length) setIdx(idx + 1);
+              }}
+            />
             {caption && (
               <div className="stage__caption" style={{ bottom: captionBottom }} aria-live="polite">
                 {caption}

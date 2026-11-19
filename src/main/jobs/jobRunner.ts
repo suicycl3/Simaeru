@@ -72,6 +72,8 @@ export interface JobRunnerOptions {
   onProgress: (rows: JobRow[]) => void;
   /** 台帳が変わった（展開でフォルダが増えた等）ことを画面に知らせる */
   onLocalFilesChanged: (productRef: number | null) => void;
+  /** 展開が済んだ（追加パッチの当て直しなどに使う） */
+  onExtracted?: (productRef: number | null) => void;
   trashItem: (p: string) => Promise<void>;
   freeBytes: (dir: string) => number | null;
   /** 外部ツールに書かせる作業フォルダ（保護フォルダの外） */
@@ -637,6 +639,7 @@ export class JobRunner {
         result: { folder: archive, files }
       });
       this.opts.onLocalFilesChanged(job.productRef);
+      this.opts.onExtracted?.(job.productRef);
       return;
     }
     if (!(await exists(archive))) throw new Error(t('アーカイブが見つかりません（移動・削除された可能性があります）。'));
@@ -739,6 +742,7 @@ export class JobRunner {
       result: { folder: dest, files, deletedArchives: deleted }
     });
     this.opts.onLocalFilesChanged(job.productRef);
+    this.opts.onExtracted?.(job.productRef);
   }
 
   // ── 移動 ───────────────────────────────────────────────

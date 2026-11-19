@@ -3,11 +3,13 @@ import {
   buildDictionaryView,
   buildPurchaseStats,
   buildRaceData,
+  buildUsageStats,
   type DictionaryView,
   type PurchaseStats,
   type RaceData,
   type RaceOptions,
-  type StatsFilter
+  type StatsFilter,
+  type UsageStats
 } from '@shared/purchaseStats';
 import {
   TAG_GROUPS,
@@ -40,6 +42,11 @@ export function registerStatsIpc({ repo, jobs, workDir, getWindow }: Pick<IpcSer
 
   ipcMain.handle('stats:summary', (_e, filter: StatsFilter): PurchaseStats =>
     buildPurchaseStats(repo.statsRows(), filter ?? {}, overrides())
+  );
+
+  // 利用時間（ゲームのプレイ時間・内部ビューアで見た・再生した時間）。期間は使った月で絞る
+  ipcMain.handle('stats:usage', (_e, filter: StatsFilter): UsageStats =>
+    buildUsageStats(repo.statsRows(), repo.play.allSessions(), filter ?? {}, overrides())
   );
 
   ipcMain.handle('stats:race', (_e, options: RaceOptions): RaceData =>

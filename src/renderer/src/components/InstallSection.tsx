@@ -32,6 +32,8 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
   const [analyses, setAnalyses] = useState<InstallAnalysis[]>([]);
   const [analyzing, setAnalyzing] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** 済んだことの知らせ（アンインストールしたなど） */
+  const [notice, setNotice] = useState<string | null>(null);
   const [ranInstaller, setRanInstaller] = useState(false);
   const [picked, setPicked] = useState<InstallAnalysis | null>(null);
   const [programsOpen, setProgramsOpen] = useState(false);
@@ -45,6 +47,7 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
     setAnalyses([]);
     setAnalyzing(true);
     setError(null);
+    setNotice(null);
     setRanInstaller(false);
     setPicked(null);
     setProgramsOpen(false);
@@ -77,6 +80,7 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
 
   const run = async (fn: () => Promise<Product | null | string>): Promise<void> => {
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
       const result = await fn();
@@ -140,6 +144,7 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
         )}
       <div className="detail__heading">{t('インストール・起動')}</div>
       {error && <div className="banner banner--error">{error}</div>}
+      {notice && <p className="muted detail__note">{notice}</p>}
       {inst?.state === 'broken' && (
         <div className="banner banner--warn">
           {inst.kind === 'dmm_game_player'
@@ -210,6 +215,32 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
             <button className="btn btn--sm btn--ghost" onClick={() => void run(() => window.api.install.unlink(product.id))}>
               {t('紐付けを外す')}
             </button>
+            {inst.kind === 'linked_existing' && inst.uninstallKey && (
+              <button
+                className="btn btn--sm btn--ghost"
+                disabled={busy}
+                title={t('このソフトのアンインストーラを起動します（確かめてから）')}
+                onClick={() =>
+                  void run(async () => {
+                    const { product: updated, result } = await window.api.install.uninstall(product.id);
+                    if (result === 'removed') setNotice(t('アンインストールしました。紐付けも外しました（ダウンロードしたファイルは残っています）。'));
+                    if (result === 'kept') setNotice(t('アンインストールが済んでいないようなので、紐付けは残しました。'));
+                    return updated;
+                  })
+                }
+              >
+                {t('アンインストール')}
+              </button>
+            )}
+            {inst.kind === 'dmm_game_player' && (
+              <button
+                className="btn btn--sm btn--ghost"
+                title={t('アンインストールは DMM GAMES PLAYER から行います')}
+                onClick={() => void window.api.install.openDgp()}
+              >
+                {t('DMM GAMES PLAYER を開く')}
+              </button>
+            )}
           </div>
         </div>
       ) : (

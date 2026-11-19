@@ -59,6 +59,7 @@ const SORT_KEYS: Array<{ value: SortKey; label: string }> = [
   { value: 'maker', label: t('ブランド順') },
   { value: 'used', label: t('利用日順') },
   { value: 'downloaded', label: t('ダウンロード順') },
+  { value: 'playtime', label: t('利用時間順') },
   { value: 'playlist', label: t('プレイリスト順') },
   { value: 'shuffle', label: t('シャッフル') }
 ];
@@ -71,6 +72,7 @@ const DIR_LABEL: Record<Exclude<SortKey, 'shuffle'>, { asc: string; desc: string
   maker: { asc: 'A→Z', desc: 'Z→A' },
   used: { asc: t('古い順'), desc: t('最近の順') },
   downloaded: { asc: t('古い順'), desc: t('新しい順') },
+  playtime: { asc: t('短い順'), desc: t('長い順') },
   playlist: { asc: t('追加した順'), desc: t('新しく追加した順') }
 };
 

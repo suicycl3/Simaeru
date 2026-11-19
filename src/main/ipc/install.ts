@@ -1,11 +1,12 @@
 import { t } from '@shared/i18n';
-import type { DgpSummary,InstalledProgram } from '@shared/types';
+import type { DgpSummary,InstalledProgram,Product } from '@shared/types';
 import { dialog,ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dgpKey,dgpStatus,openDgp,readDgpGames } from '../install/dmmGamePlayer';
 import {
 analyzeFolder,
+clearProgramCache,
 exeFromDisplayIcon,
 launchProduct,
 rankPrograms,
@@ -14,9 +15,13 @@ runInstaller
 } from '../install/installService';
 import { findLinkCandidates } from '../install/linkCandidates';
 import { refreshLinkHealth } from '../install/linkHealth';
+import { isRunnableUninstaller, isUninstallKey, parseUninstallCommand, readUninstallEntry, runUninstaller } from '../install/uninstall';
 import type { IpcServices } from './services';
 
-export function registerInstallIpc({ send, repo, contentCache, getWindow }: Pick<IpcServices, "send" | "repo" | "contentCache" | "getWindow">) {
+/**
+ * @param onLaunched 「▶ 起動」で起動できた（プレイ時間を数え始める）
+ */
+export function registerInstallIpc({ send, repo, contentCache, getWindow, onLaunched }: Pick<IpcServices, "send" | "repo" | "contentCache" | "getWindow"> & { onLaunched?: (productRef: number) => void }) {
   // ── インストール・起動（Phase 2） ─────────────────────────
   /** 紐付け・起動のあとは一覧の件数（未インストールなど）と並び（最近起動した順）が変わるので知らせる */
   const refreshed = (productRef: number) => {
@@ -183,9 +188,46 @@ export function registerInstallIpc({ send, repo, contentCache, getWindow }: Pick
     void refreshLinkCandidates();
     return refreshed(productRef);
   });
+  /**
+   * 導入済みプログラムと紐付けた作品を、そのソフト自身のアンインストーラでアンインストールする。
+   * 確かめてから起動し、終わって Windows の登録が消えていれば紐付けを外す。ダウンロードしたファイルなどは消さない。
+   */
+  ipcMain.handle('install:uninstall', async (_e, productRef: number): Promise<{ product: Product | null; result: 'removed' | 'kept' | 'canceled' }> => {
+    const inst = repo.getProduct(productRef)?.installation;
+    if (inst?.kind !== 'linked_existing' || !isUninstallKey(inst.uninstallKey)) {
+      throw new Error(t('この作品は、Windows に登録されたプログラムと紐付けていません'));
+    }
+    const key = inst.uninstallKey;
+    const entry = await readUninstallEntry(key);
+    if (!entry.exists) throw new Error(t('Windows にこのソフトの登録がありません（もうアンインストールしたのかもしれません）。紐付けを外してください。'));
+    const command = parseUninstallCommand(entry.command);
+    if (!command || !isRunnableUninstaller(command.file)) {
+      throw new Error(t('このソフトのアンインストーラが見つかりません。Windows の「設定 → アプリ」からアンインストールしてください。'));
+    }
+    const name = entry.displayName ?? inst.displayName ?? '';
+    const options = {
+      type: 'question' as const,
+      buttons: [t('アンインストール'), t('キャンセル')],
+      defaultId: 1,
+      cancelId: 1,
+      message: t('「{name}」をアンインストールしますか？', { name }),
+      detail: t('このソフトのアンインストーラを起動します。セーブデータが消えるかどうかは、そのアンインストーラによります。\nダウンロードしたファイル・展開したフォルダは消しません。')
+    };
+    const win = getWindow();
+    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+    if (response !== 0) return { product: repo.getProduct(productRef), result: 'canceled' };
+    const result = await runUninstaller(key, command);
+    clearProgramCache();
+    if (result === 'removed') {
+      repo.removeInstallation(productRef);
+      void refreshLinkCandidates();
+    }
+    return { product: refreshed(productRef), result };
+  });
   ipcMain.handle('install:launch', async (_e, productRef: number) => {
     try {
       await launchProduct(repo, productRef);
+      onLaunched?.(productRef);
     } catch (err) {
       // 起動ファイルが消えていたなどは、リンク切れとして付け直してから知らせる
       if ((await refreshLinkHealth(repo).catch(() => [])).length > 0) send('library:changed', { productRef: null });

@@ -11,6 +11,7 @@ import { t } from '@shared/i18n';
 import { MAX_VOLUME, useAudioChain, useAudioPrefs } from '../../lib/audioPrefs';
 import AudioPrefsFields from './AudioPrefsFields';
 import { IN_POPUP } from '../../lib/popup';
+import { useUsageTimer } from '../../lib/usageTimer';
 
 interface Props {
   product: Product;
@@ -34,6 +35,8 @@ export default function VoicePlayer({ product, index, onClose }: Props): JSX.Ele
   const [groupIdx, setGroupIdx] = useState(0);
   const [trackIdx, setTrackIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // 再生している時間（ほかの窓を見ていても数える。一時停止中は数えない）
+  useUsageTimer(product.id, 'listen', playing);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   // 音量・ボイス強調などの調整（Web Audio の経路で効かせる。100% を超えて上げられる）

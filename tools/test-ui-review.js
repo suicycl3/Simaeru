@@ -337,6 +337,10 @@ app.whenReady().then(async () => {
     await until(`!!(${tagList})`);
     const merged = await tagNames();
     assert(merged.includes('ASMR') && !merged.includes('癒し'), JSON.stringify(merged));
+    // 利用時間: 同じ期間・サイトの絞り込みで集計する。見本には記録が無いので、記録の付き方を案内する
+    await js(`Array.from(document.querySelectorAll('.stats__pages button')).find(b => b.textContent === 'Time spent').click()`);
+    await until(`document.querySelector('.stats').textContent.includes('No time was recorded in this period') && !!document.querySelector('.stats__month')`);
+    console.log('PASS UI-27: the stats screen has a Time spent tab that uses the same period and site filters');
     // 外す → 名前を変える → 消す → 既定に戻す
     await js(`Array.from(document.querySelectorAll('.stats__pages button')).find(b => b.textContent === 'Tag dictionary').click()`);
     await until(`!!(${group})`);
@@ -591,6 +595,11 @@ app.whenReady().then(async () => {
       const api = window.api.content;
       window.__viewerApi = { index: api.index };
       api.index = async (ref) => ({ ...(await window.__viewerApi.index(ref)), images: [{ url: 'mylib://img/flaky.png', relPath: 'flaky.png', name: 'flaky.png', size: 1, container: 'C:/fixture', inArchive: false }] });
+      // 内部ビューアの利用時間: 開いたら「見ている」を知らせ、閉じたら終わりを知らせる（UI-26）
+      window.__usage = [];
+      window.__usageApi = { ...window.api.usage };
+      window.api.usage.beat = async (ref, kind) => { window.__usage.push(['beat', kind]); };
+      window.api.usage.end = async (ref, kind, at) => { window.__usage.push(['end', kind, typeof at === 'number' && at <= Date.now()]); };
     })()`);
     await js(`document.querySelector('.card').click()`);
     await until(`Array.from(document.querySelectorAll('.detail__primary button')).some(b => b.textContent.includes('View images'))`);
@@ -607,6 +616,11 @@ app.whenReady().then(async () => {
     await js(`void Object.assign(window.api.content, window.__viewerApi)`);
     if (await js(`!!document.querySelector('.detail')`)) await js(`document.querySelector('.detail__close').click()`);
     console.log('PASS UI-23: the image viewer keeps retrying a page that fails to load and shows it once it can be read');
+    const usage = await js(`window.__usage`);
+    assert.deepEqual(usage[0], ['beat', 'view'], `開いたら見ていると知らせる: ${JSON.stringify(usage)}`);
+    assert.deepEqual(usage.at(-1), ['end', 'view', true], `閉じたら終わりを知らせる: ${JSON.stringify(usage)}`);
+    await js(`void Object.assign(window.api.usage, window.__usageApi)`);
+    console.log('PASS UI-26: the built-in image viewer reports viewing time while open and ends it when closed');
     // MCP: 設定の「MCP」タブ。ツールの一覧はいつも出る。オンにすると、接続先と鍵（伏せて出す・表示で見える）、AI のアプリごとの設定が出る
     await js(`document.querySelector('.sidebar__brand button').click()`);
     await until(`!!document.querySelector('.settingsNav')`);

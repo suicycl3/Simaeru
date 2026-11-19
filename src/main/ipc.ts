@@ -18,6 +18,8 @@ import { registerInstallIpc } from './ipc/install';
 import { registerJobsIpc } from './ipc/jobs';
 import { registerLibraryIpc } from './ipc/library';
 import { registerLocalFilesIpc } from './ipc/localFiles';
+import { registerPatchIpc } from './ipc/patches';
+import { registerPlayIpc } from './ipc/play';
 import { registerPlaylistsIpc } from './ipc/playlists';
 import { registerPlayerIpc } from './ipc/player';
 import { registerRelocationIpc } from './ipc/relocation';
@@ -86,10 +88,13 @@ export function registerIpc({
 
   const toolsDir = path.join(app.getPath('userData'), 'tools');
   const workDir = path.join(app.getPath('temp'), `${APP_NAME}-work`);
+  let afterExtract = async (_productRef: number | null): Promise<void> => undefined;
   const jobs = new JobRunner({
     repo,
     onProgress: (rows) => send('jobs:progress', rows),
     onLocalFilesChanged: (productRef) => filesChanged(productRef),
+    // 一度当てた追加パッチが、本体・パッチを展開し直して外れていたら当て直す（下の registerPatchIpc がつなぐ）
+    onExtracted: (productRef) => void afterExtract(productRef).catch((err) => console.warn('[patch] 当て直しの確認に失敗:', err)),
     trashItem: (p2) => shell.trashItem(p2),
     freeBytes,
     workDir,
@@ -148,7 +153,16 @@ export function registerIpc({
 
   registerStatsIpc({ repo, jobs, workDir, getWindow });
 
-  const { refreshLinkCandidates } = registerInstallIpc({ send, repo, contentCache, getWindow });
+  // 「▶ 起動」で起動したら、プレイ時間を数え始める（下の registerPlayIpc がつなぐ）
+  let onLaunched = (_productRef: number): void => undefined;
+  const { refreshLinkCandidates } = registerInstallIpc({ send, repo, contentCache, getWindow, onLaunched: (productRef) => onLaunched(productRef) });
+
+  // 追加パッチ・DLC（本体に当てる）
+  const { reapplyAfterExtract } = registerPatchIpc({ repo, getWindow, filesChanged, send });
+  afterExtract = reapplyAfterExtract;
+
+  // ゲームのプレイ時間（「▶ 起動」で起動したゲームが動いていた間を記録する）
+  onLaunched = registerPlayIpc({ repo, send, getWindow }).launched;
 
   // 作品メタは裏でゆっくり集める。一気に取るとサイト側に負荷がかかるため。
   const metaCrawler = new MetaCrawler({

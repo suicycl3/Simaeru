@@ -159,6 +159,78 @@
   min-width: 0;
   max-width: 100%;
 }
+
+/* プレイ時間（累計・今週・先週と、週ごとの棒） */
+.playtime {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 4px;
+  background: var(--inset);
+  border-radius: 6px;
+}
+.playtime__totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+}
+.playtime__totals dt {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.playtime__totals dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.playtime__kinds {
+  font-size: 11px;
+}
+.playtime__weeks {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 36px;
+}
+.playtime__week {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--line);
+}
+.playtime__bar {
+  width: 100%;
+  min-height: 1px;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
+.playtime__axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+}
+.playtime__now {
+  margin-left: 8px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+}
+.playtime__clear {
+  margin-left: 8px;
+}
+
+/* 追加パッチ（本体の作品に出す、当てるパッチの一覧） */
+.patch__list {
+  margin: 0 0 8px;
+  padding-left: 16px;
+  font-size: 12px;
+}
 .programs {
   max-height: 46vh;
   overflow-y: auto;

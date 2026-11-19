@@ -226,12 +226,15 @@ try {
       { siteId: 'dmm', workType: 'voice', purchasedAt: '2024-01-05', maker: 'A', creators: [], tags: ['成人向け', '寝取り・寝取られ・NTR'] },
       { siteId: 'dlsite', workType: 'voice', purchasedAt: '2024-02-05 10:00', maker: 'B', creators: [], tags: ['寝取られ'] },
       ...extraStatsRows
-    ]
+    ],
+    play: { allSessions: () => [{ productRef: 1, startedAt: Date.UTC(2024, 0, 5, 12), endedAt: Date.UTC(2024, 0, 5, 13), kind: 'listen' }] }
   };
   load('stats').registerStatsIpc({ repo: statsRepo, jobs: { tools: () => ({ ffmpeg: 'ffmpeg.exe' }) }, workDir: work, getWindow: () => null });
   assert.deepEqual(channels('stats:'), ['stats:summary', 'stats:race', 'stats:attributeRules', 'stats:tagRules', 'stats:setTagRule', 'stats:clearExcluded',
     'stats:dictionary', 'stats:editDictionary', 'stats:dismissSuggestion', 'stats:exportBegin', 'stats:exportFrame', 'stats:exportEnd',
-    'stats:exportCancel'].sort());
+    'stats:exportCancel', 'stats:usage'].sort());
+  // 利用時間は記録と作品を突き合わせて集計する（作品の id が分からない行は数えない）
+  assert.equal(invoke('stats:usage', {}).totalMs, 0);
   const statsSummary = invoke('stats:summary', {});
   assert.equal(statsSummary.total, 2);
   assert.deepEqual(statsSummary.tags.map(t => [t.label, t.count]), [['寝取り・寝取られ（NTR）', 2]]); // サイトをまたいで名寄せ

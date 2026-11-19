@@ -607,5 +607,40 @@ export const MIGRATIONS: string[] = [
    WHERE site_id = 'dlsite' AND product_type IN (SELECT code FROM dlsite_work_types);
 
   DROP TABLE dlsite_work_types;
+  `,
+
+  // v33: 追加パッチ・DLC と、それを当てる本体（ユーザーが選んだもの。サイトはまたいでよい）。
+  //      kind は当て方（overlay: ファイルを重ねる / exe: パッチ作者の exe で当てる）。当てたときに決まる。
+  //      重ねる型は、当てたファイルの一覧（manifest）と退避先（backup_dir）を持ち、元に戻せる
+  `
+  CREATE TABLE patch_links (
+    patch_ref   INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+    base_ref    INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    kind        TEXT,
+    from_rel    TEXT,
+    applied_at  INTEGER,
+    applied_to  TEXT,
+    manifest    TEXT,
+    backup_dir  TEXT,
+    linked_at   INTEGER NOT NULL
+  );
+  CREATE INDEX idx_patch_links_base ON patch_links (base_ref);
+  `,
+
+  // v34: ゲームのプレイ時間。紐付けたゲームが動いていた間を1行ずつ（動いている間は ended_at を延ばしていく）
+  `
+  CREATE TABLE play_sessions (
+    id          INTEGER PRIMARY KEY,
+    product_ref INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    started_at  INTEGER NOT NULL,
+    ended_at    INTEGER NOT NULL
+  );
+  CREATE INDEX idx_play_sessions_product ON play_sessions (product_ref, started_at);
+  `,
+
+  // v35: プレイ時間に、内部ビューアで見ていた・再生していた時間も入れる。何をしていた時間か（kind）を持つ。
+  //      game: ゲーム / view: 画像・マンガ・PDF・テキスト / listen: ボイス・音声 / watch: 動画。それまでの行はゲーム
+  `
+  ALTER TABLE play_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'game';
   `
 ];

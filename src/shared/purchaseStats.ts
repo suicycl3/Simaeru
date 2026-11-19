@@ -8,6 +8,7 @@
  */
 import type { Creator, WorkType } from './types';
 import { WORK_TYPE_LABELS } from './types';
+import type { PlayKind, PlaySession } from './playTime';
 import {
   EMPTY_TAG_OVERRIDES,
   TAG_GROUPS,
@@ -24,6 +25,10 @@ import {
 } from './tagRules';
 
 export interface StatsRow {
+  /** 作品の id・名前（利用時間の集計で、作品ごとに並べるため） */
+  id?: number;
+  title?: string;
+  productId?: string;
   siteId: string;
   /** フロア（公式ジャンルの一覧がそろったフロアかを見る）。無ければ語の形だけで判定する */
   floorId?: string | null;
@@ -641,4 +646,140 @@ function suggestMerges(
     .sort((x, y) => Number(y.bothSingle) - Number(x.bothSingle) || Math.min(y.dmm.count, y.dlsite.count) - Math.min(x.dmm.count, x.dlsite.count))
     .slice(0, limit)
     .map(({ bothSingle: _, ...rest }) => rest);
+}
+
+// ── 利用時間（ゲームのプレイ時間・内部ビューアで見た・再生した時間）の集計 ─────────────
+
+export interface UsageStats {
+  totalMs: number;
+  /** 記録の回数・使った作品の数（絞り込みの中で） */
+  sessions: number;
+  works: number;
+  byKind: Record<PlayKind, number>;
+  firstMonth: string | null;
+  lastMonth: string | null;
+  monthly: Array<{ month: string; ms: number; byKind: Record<PlayKind, number> }>;
+  /** 長く使った作品（RankItem の count はミリ秒） */
+  topWorks: Array<RankItem & { id: number; productId: string; siteId: string }>;
+  byWorkType: RankItem[];
+  tags: RankItem[];
+  makers: RankItem[];
+  voices: RankItem[];
+  authors: RankItem[];
+  /** 曜日（0=日）× 時（0〜23）ごとの時間（ミリ秒） */
+  weekHour: number[][];
+}
+
+const emptyKinds = (): Record<PlayKind, number> => ({ game: 0, view: 0, listen: 0, watch: 0 });
+const monthKey = (at: number): string => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+/** その月の始まり（この PC の時刻） */
+const monthStartOf = (month: string): number => {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m - 1, 1).getTime();
+};
+
+/** 1回の記録を、時（ちょうど 0 分）の区切りで分ける。月・曜日・時間帯に分けて数えるため */
+function* hourSlices(start: number, end: number): Generator<{ at: number; ms: number }> {
+  let at = start;
+  while (at < end) {
+    const d = new Date(at);
+    d.setMinutes(0, 0, 0);
+    d.setHours(d.getHours() + 1);
+    const next = Math.min(end, d.getTime());
+    yield { at, ms: next - at };
+    at = next;
+  }
+}
+
+/**
+ * 利用時間を、期間（使った月）・サイトで絞って集計する。月をまたいだ記録は、月ごとに分けて数える。
+ * タグ・ブランド・声優・作者は、その作品で使った時間をそれぞれに足す（購入数の集計と同じ数え方のタグ）
+ */
+export function buildUsageStats(
+  rows: StatsRow[],
+  sessions: Array<PlaySession & { productRef: number }>,
+  filter: StatsFilter,
+  overrides: TagRuleOverrides = EMPTY_TAG_OVERRIDES
+): UsageStats {
+  const sites = filter.siteIds?.length ? new Set(filter.siteIds) : null;
+  const byId = new Map(rows.filter((r) => r.id !== undefined).map((r) => [r.id as number, r]));
+  const from = filter.from ? monthStartOf(filter.from) : Number.NEGATIVE_INFINITY;
+  const to = filter.to ? monthStartOf(shiftMonth(filter.to, 1)) : Number.POSITIVE_INFINITY;
+
+  const monthly = new Map<string, { ms: number; byKind: Record<PlayKind, number> }>();
+  const perWork = new Map<number, number>();
+  const byKind = emptyKinds();
+  const weekHour = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+  let totalMs = 0;
+  let count = 0;
+  for (const s of sessions) {
+    const row = byId.get(s.productRef);
+    if (!row || (sites && !sites.has(row.siteId))) continue;
+    const start = Math.max(s.startedAt, from);
+    const end = Math.min(s.endedAt, to);
+    if (end <= start) continue;
+    const kind = s.kind ?? 'game';
+    count++;
+    for (const slice of hourSlices(start, end)) {
+      const m = monthly.get(monthKey(slice.at)) ?? { ms: 0, byKind: emptyKinds() };
+      m.ms += slice.ms;
+      m.byKind[kind] += slice.ms;
+      monthly.set(monthKey(slice.at), m);
+      const d = new Date(slice.at);
+      weekHour[d.getDay()][d.getHours()] += slice.ms;
+    }
+    const ms = end - start;
+    totalMs += ms;
+    byKind[kind] += ms;
+    perWork.set(s.productRef, (perWork.get(s.productRef) ?? 0) + ms);
+  }
+
+  const months = [...monthly.keys()].sort();
+  const firstMonth = filter.from ?? months[0] ?? null;
+  const lastMonth = filter.to ?? months.at(-1) ?? null;
+  const range = firstMonth && lastMonth && firstMonth <= lastMonth ? monthRange(firstMonth, lastMonth) : [];
+
+  // 作品ごとの時間を、種別・タグ・ブランド・人に足す
+  const dictionary = dictionaryOf(overrides);
+  const blurbs = new Set(overrides.blurbs ?? []);
+  const votes = new LabelVotes();
+  const dims: Record<RaceDimension, Map<string, number>> = { tag: new Map(), maker: new Map(), voice: new Map(), author: new Map(), workType: new Map() };
+  const labels = new Map<string, string>();
+  for (const [id, ms] of perWork) {
+    const row = byId.get(id) as StatsRow;
+    for (const dimension of Object.keys(dims) as RaceDimension[]) {
+      if (dimension === 'tag' && !hasTagInfo(row)) continue;
+      for (const { key, label } of keysOf(row, dimension, overrides, dictionary, blurbs, votes)) {
+        bump(dims[dimension], key, ms);
+        labels.set(key, label);
+      }
+    }
+  }
+  const labelOf = (key: string): string => (dims.tag.has(key) ? votes.label(key) : labels.get(key) ?? key);
+
+  return {
+    totalMs,
+    sessions: count,
+    works: perWork.size,
+    byKind,
+    firstMonth,
+    lastMonth,
+    monthly: range.map((month) => ({ month, ms: monthly.get(month)?.ms ?? 0, byKind: monthly.get(month)?.byKind ?? emptyKinds() })),
+    topWorks: [...perWork]
+      .map(([id, ms]) => {
+        const row = byId.get(id) as StatsRow;
+        return { key: String(id), id, label: row.title ?? '', productId: row.productId ?? '', siteId: row.siteId, count: ms };
+      })
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ja'))
+      .slice(0, 30),
+    byWorkType: rank(dims.workType, labelOf, 20),
+    tags: rank(dims.tag, labelOf, 30),
+    makers: rank(dims.maker, labelOf, 20),
+    voices: rank(dims.voice, labelOf, 20),
+    authors: rank(dims.author, labelOf, 20),
+    weekHour
+  };
 }

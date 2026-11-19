@@ -39,6 +39,26 @@ function AutoUsedRow(): JSX.Element | null {
   );
 }
 
+/** 利用時間の記録（ゲームのプレイ時間と、内部ビューアで見た・再生した時間。既定はオン） */
+function UsageTimeRow(): JSX.Element | null {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    void window.api.play.settings().then((s) => setOn(s.enabled));
+  }, []);
+  if (on === null) return null;
+  return (
+    <>
+      <label className="settings__row check">
+        <input type="checkbox" checked={on} onChange={(e) => void window.api.play.setEnabled(e.target.checked).then((s) => setOn(s.enabled))} />
+        <span>{t('利用時間（ゲームのプレイ時間・閲覧時間・再生時間）を記録する')}</span>
+      </label>
+      <p className="muted detail__note">
+        {t('ゲームは、このアプリの「▶ 起動」で起動したときだけ、ゲームが終わるまで数えます（アプリの外や DMM GAMES PLAYER の画面から起動したときは数えません）。内蔵のビューアは、画像・マンガ・PDF・テキストを見ている間（窓が見えていて、5 分以内に操作がある間）と、ボイス・動画を再生している間を数えます。NeeView など外のビューアで開いたものは数えません。記録はこの PC の中にだけ置きます。')}
+      </p>
+    </>
+  );
+}
+
 /** すべての作品のタグ情報（詳細）を取り直す。全部を未取得に戻し、裏の取得をすぐ始める */
 function RefetchAllRow(): JSX.Element {
   const [confirm, setConfirm] = useState(false);
@@ -207,6 +227,7 @@ export default function GeneralSettings(): JSX.Element {
                 <StartupRow />
                 <div className="detail__heading">{t('ライブラリ')}</div>
                 <AutoUsedRow />
+                <UsageTimeRow />
                 <RefetchAllRow />
                 <div className="detail__heading">{t('実験的な機能')}</div>
                 <CompilationGuessRow />

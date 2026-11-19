@@ -91,6 +91,11 @@ $list = foreach ($p in $paths) {
 ConvertTo-Json -Compress -InputObject @($list)
 `;
 
+/** 次は一覧を読み直す（アンインストールしたあと） */
+export function clearProgramCache(): void {
+  programCache = null;
+}
+
 export function readInstalledPrograms(): Promise<Omit<InstalledProgram, 'score'>[]> {
   if (programCache && Date.now() - programCache.at < 60_000) return Promise.resolve(programCache.list);
   return new Promise((resolve, reject) => {

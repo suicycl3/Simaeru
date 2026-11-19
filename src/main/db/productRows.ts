@@ -82,11 +82,13 @@ export const LINKABLE = `(p.link_candidate IS NOT NULL AND NOT ${INSTALLED})`;
  * （DMM GAMES PLAYER や既存の導入先と紐付けた作品は、アプリ経由のファイルが無くても手元にある）。
  */
 export const HAVE = `(${HAS_FILE} OR ${INSTALLED})`;
+/** 「未インストール」。本体を選んだ追加パッチは、本体に当てて使うので数えない */
 export const NEEDS_INSTALL = `${HAS_FILE}
   AND (p.work_type IN ('game', 'tool') OR (p.category = 'game' AND (p.work_type IS NULL OR p.work_type = 'other')))
   AND NOT ${INSTALLED}
   AND NOT ${BROKEN}
-  AND p.link_candidate IS NULL`;
+  AND p.link_candidate IS NULL
+  AND NOT EXISTS (SELECT 1 FROM patch_links pl WHERE pl.patch_ref = p.id)`;
 
 /**
  * 検索語が総集編・セットの収録作品のタイトル（説明文から読んだもの・一覧で見つけた作品名）に当たるか。

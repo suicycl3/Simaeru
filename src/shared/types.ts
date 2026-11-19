@@ -292,7 +292,7 @@ export interface Installation {
 }
 
 /** used: 最近使った順（起動した日時と、中身を見た日時の新しい方） */
-export type SortKey = 'purchased' | 'released' | 'title' | 'maker' | 'used' | 'downloaded' | 'playlist' | 'shuffle';
+export type SortKey = 'purchased' | 'released' | 'title' | 'maker' | 'used' | 'downloaded' | 'playtime' | 'playlist' | 'shuffle';
 
 /** 自分で作る一覧（プレイリスト） */
 export interface Playlist {
@@ -804,6 +804,69 @@ export interface InstallAnalysis {
   /** ブラウザで遊ぶ作品の入口（index.html） */
   htmlEntries: string[];
   readmes: string[];
+}
+
+/** 重ねる型のパッチで、本体に当てたファイル（元に戻すときに使う） */
+export interface PatchManifestItem {
+  /** 本体のフォルダからの相対パス */
+  target: string;
+  /** 新しく足した（戻すときは消す）。false は置き換えた（退避しておいたものを戻す） */
+  created: boolean;
+}
+
+/** 追加パッチと、それを当てる本体（patch_links の1行） */
+export interface PatchLink {
+  patchRef: number;
+  baseRef: number;
+  kind: 'overlay' | 'exe' | null;
+  /** 重ねる型: パッチの中で、本体の一番上に重ねる起点 */
+  fromRel: string | null;
+  appliedAt: number | null;
+  appliedTo: string | null;
+  manifest: PatchManifestItem[];
+  backupDir: string | null;
+  linkedAt: number;
+}
+
+/** 当て方の見立て（画面に出すぶん） */
+export type PatchPlanView =
+  | { kind: 'overlay'; from: string; replaces: number; adds: number; bytes: number; targets: string[]; skipped: number }
+  | { kind: 'exe'; exe: string; skipped: number }
+  | { kind: 'unknown' };
+
+/** 詳細の「追加パッチ」に出す内容 */
+export interface PatchStatus {
+  /** この作品が追加パッチ・DLC らしいか */
+  looksLikePatch: boolean;
+  /** この作品がパッチのとき: 当てる本体 */
+  link: {
+    base: { id: number; title: string; productId: string; siteId: string };
+    kind: 'overlay' | 'exe' | null;
+    appliedAt: number | null;
+    /** 本体のフォルダ（起動ファイルの場所・展開したフォルダ） */
+    baseRoot: string | null;
+    /** パッチの展開したフォルダ */
+    patchRoot: string | null;
+    plan: PatchPlanView | null;
+    /** 当てられない理由（展開していない・本体が無いなど） */
+    problem: string | null;
+    /** 重ねる型で、いま本体に当たっているか（本体を入れ直すと外れる） */
+    inPlace: boolean;
+    /** 本体を起動できるか */
+    baseLaunchable: boolean;
+  } | null;
+  /** 本体のとき: この作品に当てるパッチ */
+  patches: Array<{ productRef: number; title: string; productId: string; appliedAt: number | null }>;
+}
+
+/** パッチを当てる本体の候補 */
+export interface PatchBaseCandidate {
+  id: number;
+  title: string;
+  productId: string;
+  siteId: string;
+  maker: string | null;
+  score: number;
 }
 
 /** Windows の「プログラムと機能」に出ている導入済みソフト */

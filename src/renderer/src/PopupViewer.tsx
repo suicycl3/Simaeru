@@ -4,6 +4,7 @@ import { t } from '@shared/i18n';
 import MediaViewer from './components/viewer/MediaViewer';
 import VoicePlayer from './components/viewer/VoicePlayer';
 import { TextView } from './components/viewer/TextView';
+import { ViewingTimer } from './lib/usageTimer';
 
 import type { PopupSpec } from './lib/popup';
 
@@ -80,6 +81,7 @@ export default function PopupViewer({ spec }: { spec: PopupSpec }): JSX.Element 
           </button>
         </header>
         <TextView url={entry.url} name={entry.name} />
+        <ViewingTimer productRef={product.id} />
       </div>
     );
   }

@@ -5,6 +5,8 @@ import type { ContentIndex, PostProcessSettings, Product,
 import { Cover } from './LibraryGrid';
 import LocalFilesSection from './LocalFilesSection';
 import InstallSection from './InstallSection';
+import PatchSection from './PatchSection';
+import PlayTimeSection from './PlayTimeSection';
 import CompilationSection from './CompilationSection';
 import { formatBytes } from '../lib/format';
 import { htmlToText } from '@shared/htmlText';
@@ -407,6 +409,9 @@ export default function DetailPanel({
         </dl>
       )}
 
+      {/* プレイ時間は説明より上に（遊んでいるゲームを開いたときにすぐ見えるように） */}
+      <PlayTimeSection product={product} />
+
       {product.description && (
         <div className="detail__section">
           <div className="detail__heading">{t('説明')}</div>
@@ -487,6 +492,8 @@ export default function DetailPanel({
       />
 
       <InstallSection product={product} onChanged={setProduct} actionHost={actionHost} />
+
+      <PatchSection product={product} onOpenProduct={onOpenProduct} />
 
       {videoPick !== null && (
         <div className="confirm">

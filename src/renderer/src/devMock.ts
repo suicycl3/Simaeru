@@ -14,7 +14,8 @@ import type {
   TagFilter
 } from '@shared/types';
 import { shuffleKey } from '@shared/shuffle';
-import { buildDictionaryView, buildPurchaseStats, buildRaceData, type StatsRow } from '@shared/purchaseStats';
+import { summarizePlay } from '@shared/playTime';
+import { buildDictionaryView, buildPurchaseStats, buildRaceData, buildUsageStats, type StatsRow } from '@shared/purchaseStats';
 import { TAG_GROUPS, applyDictionaryEdit, type DictionaryEdit, type TagRuleOverrides } from '@shared/tagRules';
 
 const FLOORS: Array<{
@@ -503,7 +504,22 @@ export function installDevMock(): void {
       dgpSummary: async () => ({ installed: true, exe: null, dgpOnly: 0, linked: 0 }),
       // 紐付けの確認と起動。見本では何も起動しない
       checkLink: async () => null,
-      launch: async (id: number) => ((window as unknown as { __launched?: number[] }).__launched ??= []).push(id) && null
+      launch: async (id: number) => ((window as unknown as { __launched?: number[] }).__launched ??= []).push(id) && null,
+      // 見本ではアンインストーラを起動しない（確かめる画面で取りやめた扱い）
+      uninstall: async () => ({ product: null, result: 'canceled' as const })
+    },
+    // 見本ではプレイ時間の記録が無い（プロセスも見ない）
+    play: {
+      summary: async () => summarizePlay([], Date.now()),
+      settings: async () => ({ enabled: true }),
+      setEnabled: async (on: boolean) => ({ enabled: on })
+    },
+    // 見本ではビューアの利用時間を記録しない
+    usage: { beat: async () => undefined, end: async () => undefined },
+    // 見本の作品には追加パッチが無い
+    patch: {
+      status: async () => ({ looksLikePatch: false, link: null, patches: [] }),
+      candidates: async () => []
     },
     tools: {
       status: async () => ({
@@ -522,6 +538,8 @@ export function installDevMock(): void {
       return {
         summary: async (filter: Parameters<typeof buildPurchaseStats>[1]) => buildPurchaseStats(rows(), filter, rules),
         race: async (options: Parameters<typeof buildRaceData>[1]) => buildRaceData(rows(), options, rules),
+        // 見本には利用時間の記録が無い
+        usage: async (filter: Parameters<typeof buildUsageStats>[2]) => buildUsageStats(rows(), [], filter, rules),
         tagRules: async () => rules,
         attributeRules: async () => rules,
         setTagRule: async (key: string, action: 'exclude' | 'include' | 'reset') => {
@@ -576,6 +594,7 @@ export function installDevMock(): void {
       jobsProgress: noop,
       toolsProgress: noop,
       filesChanged: noop,
+      playChanged: noop,
       mcpShowWork: noop,
       mcpStartSync: noop,
       mcpChanged: (cb: (status: unknown) => void) => {

@@ -1,6 +1,8 @@
 import { LibraryQueryStore } from './libraryQueries';
 import { LocalFileStore } from './localFileStore';
 import { PlaylistStore } from './playlistStore';
+import { PatchLinkStore } from './patchLinkStore';
+import { PlayStore } from './playStore';
 import { parseJson, categoryOfFloor, workTypeOf, mergeCreators, safeArray, safeCreators, INSTALLED, BROKEN, HAVE, NEEDS_INSTALL, LINKABLE } from './productRows';
 import { SettingsHistoryStore } from './settingsHistory';
 import type { DB } from './database';
@@ -201,12 +203,18 @@ export class Repo {
   private readonly localFileStore: LocalFileStore;
   private readonly settingsHistory: SettingsHistoryStore;
   private readonly playlistStore: PlaylistStore;
+  /** 追加パッチと、それを当てる本体 */
+  readonly patchLinks: PatchLinkStore;
+  /** ゲームのプレイ時間 */
+  readonly play: PlayStore;
 
   constructor(private db: DB) {
     this.libraryQueries = new LibraryQueryStore(db);
     this.localFileStore = new LocalFileStore(db);
     this.settingsHistory = new SettingsHistoryStore(db);
     this.playlistStore = new PlaylistStore(db);
+    this.patchLinks = new PatchLinkStore(db);
+    this.play = new PlayStore(db);
   }
 
   /**
@@ -1198,8 +1206,11 @@ export class Repo {
   /** 購入履歴の統計に使う行（集計は @shared/purchaseStats で行う） */
   statsRows(): StatsRow[] {
     const rows = this.db
-      .prepare('SELECT site_id, floor_id, work_type, purchased_at, maker, creators, tags, meta_fetched_at, meta_attempts FROM products')
+      .prepare('SELECT id, title, product_id, site_id, floor_id, work_type, purchased_at, maker, creators, tags, meta_fetched_at, meta_attempts FROM products')
       .all() as Array<{
+        id: number;
+        title: string;
+        product_id: string;
         site_id: string;
         floor_id: string;
         meta_fetched_at: number | null;
@@ -1211,6 +1222,9 @@ export class Repo {
         tags: string | null;
       }>;
     return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      productId: r.product_id,
       siteId: r.site_id,
       floorId: r.floor_id,
       workType: r.work_type as WorkType | null,

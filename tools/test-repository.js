@@ -267,6 +267,66 @@ app.whenReady().then(async () => {
     assert.deepEqual(byDownload('asc'), ['s3', 's0', 's6', 's2', 's5', 's1']);
     assert.equal(keys({ search: 'Shuffle', sortKey: 'downloaded', sortDir: 'asc' }).length, 40, '手元に無い作品も残る（最後）');
     console.log('PASS downloaded: 手元に来た日時の順（取り直しは新しい方、展開したフォルダは zip が無いときだけ数える、見つからないものは数えない、無いものは最後）');
+
+    // 追加パッチ: 本体を選ぶ・当てた記録・元に戻す。本体を選んだパッチは「未インストール」に数えない
+    const addGame = (site, pid, title) => {
+      repo.upsertProduct({ siteId: site, floorId: site === 'dmm' ? 'doujin' : 'library', productId: pid, title, category: 'doujin' });
+      db.prepare("UPDATE products SET work_type = 'game' WHERE product_id = ?").run(pid);
+    };
+    addGame('dmm', 'pb-base', 'パッチの本体');
+    addGame('dlsite', 'pb-patch', '【追加パッチ】パッチの本体');
+    const productRefOf = (pid) => db.prepare('SELECT id FROM products WHERE product_id = ?').get(pid).id;
+    const [baseRef, patchRef] = [productRefOf('pb-base'), productRefOf('pb-patch')];
+    repo.addLocalFile({ productRef: patchRef, path: 'C:/dl/pb-patch', sizeBytes: 1, kind: 'folder', source: 'extract' });
+    const needsInstall = () => keys({ search: 'パッチの本体', localState: 'notInstalled' });
+    assert.ok(needsInstall().includes('pb-patch'), '本体を選ぶ前は未インストールに数える');
+    const before = repo.localCounts().notInstalled;
+    repo.patchLinks.link(patchRef, baseRef);
+    assert.ok(!needsInstall().includes('pb-patch'), '本体を選んだパッチは未インストールに数えない');
+    assert.equal(repo.localCounts().notInstalled, before - 1);
+    assert.equal(repo.patchLinks.get(patchRef).baseRef, baseRef);
+    assert.deepEqual(repo.patchLinks.forBase(baseRef).map((l) => l.patchRef), [patchRef]);
+    assert.ok(repo.patchLinks.games().some((g) => g.productId === 'pb-base' && g.siteId === 'dmm'), '候補はサイトをまたいで探す');
+    repo.patchLinks.markApplied(patchRef, { kind: 'overlay', fromRel: 'パッチ', appliedTo: 'C:/game', manifest: [{ target: 'Data/a.dat', created: false }], backupDir: 'C:/backup/1' });
+    let applied = repo.patchLinks.get(patchRef);
+    assert.equal(applied.kind, 'overlay');
+    assert.deepEqual(applied.manifest, [{ target: 'Data/a.dat', created: false }]);
+    assert.ok(applied.appliedAt > 0);
+    repo.patchLinks.markUndone(patchRef);
+    applied = repo.patchLinks.get(patchRef);
+    assert.equal(applied.appliedAt, null);
+    assert.equal(applied.kind, 'overlay', '当て方の見立ては残す');
+    repo.patchLinks.link(patchRef, baseRef);
+    assert.equal(repo.patchLinks.get(patchRef).kind, null, '本体を選び直したら見立ても決め直す');
+    repo.patchLinks.unlink(patchRef);
+    assert.equal(repo.patchLinks.get(patchRef), null);
+    assert.ok(needsInstall().includes('pb-patch'));
+    console.log('PASS patch links: 本体を選ぶ・当てた記録・元に戻す、本体を選んだパッチは未インストールに数えない');
+
+    // プレイ時間: 記録を延ばす・消す。プレイ時間順（記録の無い作品は最後）
+    addGame('dmm', 'pt-long', 'プレイ時間の見本 長い');
+    addGame('dmm', 'pt-short', 'プレイ時間の見本 短い');
+    addGame('dmm', 'pt-none', 'プレイ時間の見本 無し');
+    const [longRef, shortRef] = [productRefOf('pt-long'), productRefOf('pt-short')];
+    const playId = repo.play.start(longRef, 1000);
+    repo.play.extend(playId, 5000);
+    repo.play.extend(playId, 4000); // 戻らない
+    repo.play.start(longRef, 10000);
+    repo.play.extend(repo.play.start(shortRef, 1000), 2000);
+    assert.deepEqual(repo.play.sessions(longRef), [{ startedAt: 1000, endedAt: 5000, kind: 'game' }, { startedAt: 10000, endedAt: 10000, kind: 'game' }]);
+    const byPlay = (dir) => keys({ search: 'プレイ時間の見本', sortKey: 'playtime', sortDir: dir });
+    assert.deepEqual(byPlay('desc'), ['pt-long', 'pt-short', 'pt-none']);
+    assert.deepEqual(byPlay('asc'), ['pt-short', 'pt-long', 'pt-none'], '記録の無い作品は向きによらず最後');
+    // 内部ビューアの記録は種類を持つ。終わりを縮められる（放置で止めた）、1 秒に満たないものは残さない
+    const viewId = repo.play.start(shortRef, 20000, 'view');
+    repo.play.extend(viewId, 90000);
+    repo.play.finish(viewId, 50000);
+    repo.play.finish(repo.play.start(shortRef, 100000, 'listen'), 100500);
+    assert.deepEqual(repo.play.sessions(shortRef), [{ startedAt: 1000, endedAt: 2000, kind: 'game' }, { startedAt: 20000, endedAt: 50000, kind: 'view' }]);
+    assert.deepEqual(byPlay('desc'), ['pt-short', 'pt-long', 'pt-none'], '利用時間順は種類を合わせて数える');
+    repo.play.clear(longRef);
+    assert.deepEqual(repo.play.sessions(longRef), []);
+    console.log('PASS play time: 記録を延ばす（戻さない）・縮める・消す、種類（ゲーム・閲覧・再生）、利用時間順（記録の無い作品は最後）');
     close(); close = null;
     // 動いている Electron が userData（この一時フォルダの中）を掴んでいて消せないことがある。後片付けの失敗で終われなくならないようにする
     try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* 一時フォルダは OS が片付ける */ }

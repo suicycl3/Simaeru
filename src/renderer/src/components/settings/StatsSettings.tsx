@@ -5,6 +5,7 @@ import { TAG_KIND_LABELS, type DictionaryEdit, type TagKind } from '@shared/tagR
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTimeline, drawRace, raceColumns, raceFrameAt, type RacePacing, type RaceStyle } from '../../lib/raceChart';
 import { formatTime } from '../../lib/format';
+import UsageStatsPanel from './UsageStatsPanel';
 
 const DIMENSIONS: Array<{ value: RaceDimension; label: string }> = [
   { value: 'tag', label: 'タグ' },
@@ -61,7 +62,7 @@ export default function StatsSettings({
   const [to, setTo] = useState('');
   const [sites, setSites] = useState<string[]>([]);
   const [stats, setStats] = useState<PurchaseStats | null>(null);
-  const [page, setPage] = useState<'summary' | 'dictionary' | 'race'>('summary');
+  const [page, setPage] = useState<'summary' | 'usage' | 'dictionary' | 'race'>('summary');
   /** タグの上書き・名寄せの辞典を変えたら集計し直す */
   const [rulesVersion, setRulesVersion] = useState(0);
   const filter: StatsFilter = useMemo(() => ({ from: from || null, to: to || null, siteIds: sites }), [from, to, sites]);
@@ -104,11 +105,14 @@ export default function StatsSettings({
   return (
     <section className="settings stats">
       <p className="muted detail__note">
-        {t('購入履歴を、期間・サイトごとに集計します。タグは成人向け・男性向け・セール・クーポンなど作品の属性ではないものを外し、DMM と DLsite で表記の違うもの（寝取り・寝取られ など）は 1 つにまとめて数えます。')}
+        {page === 'usage'
+          ? t('ゲームのプレイ時間と、内蔵のビューアで見た・再生した時間を、期間（使った月）・サイトごとに集計します。タグは購入数の集計と同じように、属性のものだけを名寄せして数えます。')
+          : t('購入履歴を、期間・サイトごとに集計します。タグは成人向け・男性向け・セール・クーポンなど作品の属性ではないものを外し、DMM と DLsite で表記の違うもの（寝取り・寝取られ など）は 1 つにまとめて数えます。')}
       </p>
       <div className="segmented segmented--sm stats__pages" role="tablist">
         {([
           ['summary', t('集計')],
+          ['usage', t('利用時間')],
           ['dictionary', t('名寄せ辞典')],
           ['race', t('動画・GIF')]
         ] as const).map(([key, label]) => (
@@ -154,6 +158,7 @@ export default function StatsSettings({
       {page === 'summary' && stats && (
         <StatsSummary stats={stats} siteLabels={siteLabels} onTagRule={setTagRule} onClearExcluded={clearExcluded} />
       )}
+      {page === 'usage' && <UsageStatsPanel filter={filter} siteLabels={siteLabels} />}
       {page === 'race' && (
         <>
           <div className="detail__heading">{t('件数の移り変わり（動画・GIF）')}</div>

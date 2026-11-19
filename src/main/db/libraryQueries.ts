@@ -160,6 +160,8 @@ export class LibraryQueryStore {
       // 展開して zip を消したときはフォルダしか残らないので、そのフォルダの日時を使う（数えないと、日時が無い作品として最後に回っていた）
       downloaded:
         '(SELECT coalesce(max(CASE WHEN lf.derived_from IS NULL THEN lf.added_at END), max(lf.added_at)) FROM local_files lf WHERE lf.product_ref = p.id AND lf.missing_at IS NULL)',
+      // 累計のプレイ時間（記録の無い作品は最後）
+      playtime: '(SELECT sum(ps.ended_at - ps.started_at) FROM play_sessions ps WHERE ps.product_ref = p.id)',
       // プレイリストの中の並び（そのプレイリストで絞っているときだけ意味がある）
       playlist: q.playlistId
         ? '(SELECT pi2.position FROM playlist_items pi2 WHERE pi2.product_ref = p.id AND pi2.playlist_ref = @playlist)'
