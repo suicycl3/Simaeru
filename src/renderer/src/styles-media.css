@@ -1638,6 +1638,7 @@ body.is-popup {
 .stats__coverage .banner .btn,
 .stats .banner .link {
   margin-left: 8px;
+}
 
 /* ── このアプリについて: ユーザーデータを削除して終了 ── */
 .removeData {

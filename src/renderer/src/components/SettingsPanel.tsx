@@ -17,7 +17,7 @@ import GameSettings from './settings/GameSettings';
 import GeneralSettings from './settings/GeneralSettings';
 import McpSettings from './settings/McpSettings';
 import StatsSettings from './settings/StatsSettings';
-import { TOOLS } from './settings/ToolRow';
+import { OPTIONAL_TOOLS, TOOLS } from './settings/ToolRow';
 import ToolsSettings from './settings/ToolsSettings';
 import ViewerSettings from './settings/ViewerSettings';
 import VoiceSettings from './settings/VoiceSettings';
@@ -133,9 +133,9 @@ export default function SettingsPanel({
           </button>
         </div>
 
-        {missing.filter((item) => item.key !== 'neeview').length > 0 && section !== 'tools' && (
+        {missing.filter((item) => !OPTIONAL_TOOLS.includes(item.key)).length > 0 && section !== 'tools' && (
           <div className="banner settings__banner">
-            {t('{0} が見つかりません。', { 0: missing.filter((item) => item.key !== 'neeview').map((tItem) => tItem.label).join(t('・')) })}
+            {t('{0} が見つかりません。', { 0: missing.filter((item) => !OPTIONAL_TOOLS.includes(item.key)).map((tItem) => tItem.label).join(t('・')) })}
             <button className="link" onClick={() => setSection('tools')}>
               {t('ツールの設定を開く')}
             </button>

@@ -20,6 +20,7 @@ import { getLang, t } from '@shared/i18n';
  * | ffmpeg | BtbN/FFmpeg-Builds | `ffmpeg-n<版>-latest-win64-lgpl-shared-<版>.zip`（LGPL 版。bin だけ取り出す） |
  * | NeeView | neelabo/NeeView | `NeeView<版>.zip`（.NET 同梱の自己完結版） |
  * | 7-Zip | ip7z/7zip | `7zr.exe` と `7z<版>-x64.exe`。後者はインストーラを**実行せず**、7zr で中身だけ取り出す |
+ * | innounp | jrathlev/InnoUnpacker-Windows-GUI | `innounp-2.zip`（コンソール版。GUI のインストーラは取らない） |
  *
  * **sha256 を照合できないものは入れない。** GitHub がアセットごとに付けている digest と突き合わせる。
  * 置き場所は `tools/<名前>.installing` に作ってから入れ替えるので、途中で落ちても前の版は壊れない。
@@ -36,6 +37,7 @@ export interface ReleaseAsset {
 
 interface Release {
   tag_name: string;
+  body?: string | null;
   assets: ReleaseAsset[];
 }
 
@@ -118,6 +120,22 @@ export const TOOL_SPECS: Record<ToolName, ToolSpec> = {
       await runProcess(zr, ['x', '-y', `-o${dest}`, installer], work);
     },
     expect: ['7z.exe', '7z.dll']
+  },
+  innounp: {
+    label: 'innounp',
+    releaseUrl: `${API}/jrathlev/InnoUnpacker-Windows-GUI/releases/latest`,
+    pick: (assets) => assets.filter((a) => /^innounp(-\d+)?\.zip$/i.test(a.name)).slice(0, 1),
+    // リリースの名前は GUI の版（ui_2_2_14 など）。コンソール版の版は本文に書いてある
+    version: (r) => /console version\s+v?([\d.]+)/i.exec(r.body ?? '')?.[1] ?? r.tag_name,
+    install: async (files, dest) => {
+      const zip = [...files.values()][0];
+      // コンソール版の本体と説明書き（使い方・ライセンス）だけを取り出す。フォルダに入っていても直下に置く
+      await extractZip(zip, dest, (name) => {
+        const base = name.split('/').pop() ?? '';
+        return /^innounp(\.exe|\.htm|\.css|-cl\.txt)$/i.test(base) ? base : null;
+      });
+    },
+    expect: ['innounp.exe']
   }
 };
 
@@ -278,7 +296,7 @@ export class ToolInstaller {
 }
 
 function folderOf(tool: ToolName): string {
-  return tool === 'sevenZip' ? '7zip' : tool === 'neeview' ? 'NeeView' : 'ffmpeg';
+  return { sevenZip: '7zip', neeview: 'NeeView', ffmpeg: 'ffmpeg', innounp: 'innounp' }[tool];
 }
 
 /**

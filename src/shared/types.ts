@@ -620,6 +620,8 @@ export interface PostProcessSettings {
   ffmpegPath: string;
   /** NeeView の場所。空なら自動で探す */
   neeviewPath?: string;
+  /** innounp（Inno Setup のインストーラから中身を取り出す）の場所。空なら自動で探す */
+  innounpPath?: string;
 }
 
 export type FlacOriginal = 'trash' | 'delete' | 'keep';
@@ -638,7 +640,7 @@ export type ArchiveHandling = 'archive' | 'extract' | 'extractDelete';
 /** ツールをどこから見つけたか */
 export type ToolSource = 'configured' | 'bundled' | 'system' | null;
 
-export type ToolName = 'sevenZip' | 'ffmpeg' | 'neeview';
+export type ToolName = 'sevenZip' | 'ffmpeg' | 'neeview' | 'innounp';
 
 /** 外部ツールが見つかったか */
 export interface ToolStatus {
@@ -646,6 +648,7 @@ export interface ToolStatus {
   ffmpeg: string | null;
   ffprobe: string | null;
   neeview: string | null;
+  innounp: string | null;
   sources: Record<ToolName, ToolSource>;
   /** 設定画面から入れたツールの置き場所 */
   toolsDir: string | null;

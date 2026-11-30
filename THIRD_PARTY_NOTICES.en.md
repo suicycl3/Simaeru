@@ -29,6 +29,7 @@ The app only runs them as separate processes and does not link to them. Each too
 | 7-Zip | GNU LGPL 2.1 or later (unRAR code under the unRAR license restriction, parts BSD 3-clause) | https://github.com/ip7z/7zip | Extracting, rebuilding zips, reading rar/7z |
 | FFmpeg (LGPL build) | GNU LGPL 2.1 or later | https://github.com/BtbN/FFmpeg-Builds | WAV → FLAC conversion and verification |
 | NeeView | MIT | https://github.com/neelabo/NeeView | External viewer for manga and CG collections |
+| innounp | GNU GPL | https://github.com/jrathlev/InnoUnpacker-Windows-GUI | Extracting game installers (Inno Setup) without running them |
 
 ## License texts
 

@@ -22,7 +22,7 @@
 |---|---|
 | 操作系统 | Windows 10 / 11（64 位） |
 | 构建所需 | Node.js 22 或更高版本 |
-| 外部工具（可选） | 7-Zip、ffmpeg、NeeView。**不附带。** 电脑上已安装则直接使用，否则可以在设置中从官方发布页（GitHub Releases）获取（会比对校验和） |
+| 外部工具（可选） | 7-Zip、ffmpeg、NeeView、innounp。**不附带。** 电脑上已安装则直接使用，否则可以在设置中从官方发布页（GitHub Releases）获取（会比对校验和） |
 
 ## 开始使用
 
@@ -56,7 +56,7 @@ npm install
 | `%APPDATA%\simaeru\library.db` | 购买记录、本地文件记录、下载记录、设置（SQLite） |
 | `%APPDATA%\simaeru\credentials.dpapi` | 保存的 ID/密码（已加密） |
 | `%APPDATA%\simaeru\covers\` | 封面图片缓存 |
-| `%APPDATA%\simaeru\tools\` | 从设置中安装的 7-Zip / ffmpeg / NeeView |
+| `%APPDATA%\simaeru\tools\` | 从设置中安装的 7-Zip / ffmpeg / NeeView / innounp |
 | `%APPDATA%\simaeru\Partitions\` | 各网站的登录会话 |
 | 下载保存位置 | 默认为 `文档\Simaeru` |
 

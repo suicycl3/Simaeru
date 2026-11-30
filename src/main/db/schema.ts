@@ -642,5 +642,11 @@ export const MIGRATIONS: string[] = [
   //      game: ゲーム / view: 画像・マンガ・PDF・テキスト / listen: ボイス・音声 / watch: 動画。それまでの行はゲーム
   `
   ALTER TABLE play_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'game';
+  `,
+
+  // v36: 欠番。取りやめたレビュー機能の試作（review_drafts）が、開発中の台帳でこの番号まで進めていたため、
+  //      番号をそろえるために空けておく（作られていれば消す。ほかの台帳では何もしない）
+  `
+  DROP TABLE IF EXISTS review_drafts;
   `
 ];
