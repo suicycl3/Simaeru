@@ -265,7 +265,8 @@ export function registerLibraryIpc({ repo, send }: Pick<IpcServices, "repo" | "s
   });
 
   ipcMain.handle('library:markViewed', (_e, id: number) => {
-    repo.markViewed(id);
+    // 一覧に知らせる（利用日順なら読み直して先頭に出す。ゲームを起動したときと同じ）
+    if (repo.markViewed(id)) send('library:changed', { productRef: id });
   });
 
   ipcMain.handle('library:setFavorite', (_e, id: number, favorite: boolean) => {

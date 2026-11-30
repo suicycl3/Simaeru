@@ -5,7 +5,7 @@ import { openInNeeView } from '../viewer/neeview';
 import { openViewerPopup } from '../viewer/popups';
 import type { IpcServices } from './services';
 
-export function registerViewerIpc({ jobs, repo }: Pick<IpcServices, "jobs" | "repo">) {
+export function registerViewerIpc({ jobs, repo, send }: Pick<IpcServices, "jobs" | "repo" | "send">) {
   // ── 閲覧 ───────────────────────────────────────────────
   ipcMain.handle('viewer:neeview', () => jobs.tools().neeview);
 
@@ -25,7 +25,7 @@ export function registerViewerIpc({ jobs, repo }: Pick<IpcServices, "jobs" | "re
       throw new Error(t('この作品のファイルではありません'));
     }
     await openInDmmPlayer(filePath);
-    repo.markViewed(productRef);
+    if (repo.markViewed(productRef)) send('library:changed', { productRef });
   });
 
   ipcMain.handle('viewer:open', (_e, filePath: string, prefer: 'neeview' | 'default') => {

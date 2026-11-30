@@ -6,7 +6,7 @@ import { videoPartUrl } from '../sites/dmm/video';
 import { openExternalWeb,openSiteBrowser } from '../viewer/siteBrowser';
 import type { IpcServices } from './services';
 
-export function registerBrowserIpc({ repo }: Pick<IpcServices, "repo">) {
+export function registerBrowserIpc({ repo, send }: Pick<IpcServices, "repo" | "send">) {
   /** エクスプローラでファイルの場所を開く */
   ipcMain.handle('shell:showInFolder', (_e, filePath: string) => {
     shell.showItemInFolder(filePath);
@@ -24,7 +24,7 @@ export function registerBrowserIpc({ repo }: Pick<IpcServices, "repo">) {
     if (!product) throw new Error(t('作品が見つかりません'));
     const link = product.links.find((l) => l.url === url);
     if (!link && product.detailUrl !== url) throw new Error(t('この作品の導線ではありません'));
-    if (link?.kind === 'stream') repo.markViewed(productRef);
+    if (link?.kind === 'stream' && repo.markViewed(productRef)) send('library:changed', { productRef });
     const videoStream = product.floorId === 'video' && link?.kind === 'stream';
     const target = videoStream ? videoPartUrl(url) : url;
     // DMM 動画の公式プレイヤーは、アプリ内の窓では DRM のエラー（V6007）で再生できない（実機で確認）。外部ブラウザで開く

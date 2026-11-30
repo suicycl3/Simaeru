@@ -159,7 +159,7 @@ try {
     queryLibraryIds: q => { queries.push(q); return [7]; },
     makers: () => ['maker'], tags: () => ['tag'], workTypeCounts: () => ['workType'],
     categoryCounts: () => ['category'], siteCounts: () => ['site'], favoriteCount: () => 2, usedCount: () => 3, localCounts: () => ({ have: 1 }),
-    getProduct: id => ({ id }), markViewed: () => {}, setFavorite: () => ({ id: 1, favoriteAt: 1 }),
+    getProduct: id => ({ id }), markViewed: id => id !== 9, setFavorite: () => ({ id: 1, favoriteAt: 1 }),
     setUsed: (id, used) => { queries.push(['setUsed', id, used]); },
     getSetting: () => '0', setSetting: () => {}, autoUsed: () => true, setAutoUsed: on => { queries.push(['setAutoUsed', on]); }, compilationOf: () => ({ entries: [], containedIn: [], catalog: null })
   };
@@ -185,6 +185,12 @@ try {
   assert.equal(invoke('library:autoUsed'), true);
   assert.equal(invoke('library:setAutoUsed', false), true); // 偽の repo は常に true を返す
   assert.deepEqual(queries.at(-1), ['setAutoUsed', false]);
+  // 中身を開いて利用日を付けたら、一覧に知らせる（利用日順の並びと ♥ を直す）。付けなかったとき（設定がオフ）は知らせない
+  const sentBefore = sent.length;
+  invoke('library:markViewed', 5);
+  assert.deepEqual(sent.slice(sentBefore), [['library:changed', { productRef: 5 }]]);
+  invoke('library:markViewed', 9);
+  assert.equal(sent.length, sentBefore + 1);
   console.log('PASS library IPC channels, default arguments and repository delegation');
 
   // ── プレイリスト ──

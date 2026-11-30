@@ -15,7 +15,14 @@ const TRACK_SETTING = 'play.track';
 export function registerPlayIpc({ repo, send, getWindow }: Pick<IpcServices, 'repo' | 'send' | 'getWindow'>) {
   const onChanged = (productRef: number): void => send('play:changed', { productRef });
   const tracker = new PlayTracker({ repo, onChanged });
-  const usage = new UsageRecorder({ repo, onChanged });
+  // 内部ビューアで見始めた・やめたときは、一覧にも知らせる（利用日順は利用時間の記録の最後でも並ぶので、読み直して先頭に出す）
+  const usage = new UsageRecorder({
+    repo,
+    onChanged: (productRef) => {
+      onChanged(productRef);
+      send('library:changed', { productRef });
+    }
+  });
   const watcher = new ProcessWatcher((processes, now) => {
     try {
       tracker.observe(processes, now);

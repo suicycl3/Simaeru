@@ -265,6 +265,13 @@ app.whenReady().then(async () => {
     check('利用日順: 見た作品と起動した作品を新しい順に並べる', used[0] === repo.getProduct(voice).productId && used[1] === 'VJGAME1', used);
     const usedAsc = ids({ sortKey: 'used', sortDir: 'asc' });
     check('古い順でも使っていないものは後ろ', usedAsc[0] === 'VJGAME1' && usedAsc[1] === repo.getProduct(voice).productId, usedAsc);
+    // 内部ビューアで見た時間の記録でも並ぶ（♥ を自動で付けない設定でも、記録は残る）
+    const watched = repo.queryLibrary({ limit: 50 }).items.find((p) => p.id !== voice && p.productId !== 'VJGAME1');
+    const session = repo.play.start(watched.id, Date.now() - 5_000, 'view');
+    repo.play.finish(session, Date.now());
+    const usedByTime = ids({ sortKey: 'used', sortDir: 'desc' });
+    check('利用日順: 利用時間の記録の最後でも並ぶ', watched.viewedAt === null && usedByTime[0] === watched.productId && usedByTime[1] === repo.getProduct(voice).productId, usedByTime);
+    repo.play.clear(watched.id);
 
     // ── 中身の作り置き ──
     log('\n== 中身の作り置き ==');

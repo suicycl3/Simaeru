@@ -799,10 +799,14 @@ export class Repo {
     return row.c;
   }
 
-  markViewed(productRef: number): void {
+  /**
+   * 閲覧した（中身を開いた）ので、利用日を今にする。
+   * @returns 記録したか（設定がオフのときは記録しない）。記録したら、一覧に知らせて並び（利用日順）と ♥ を直す
+   */
+  markViewed(productRef: number): boolean {
     // 設定がオフなら、閲覧では印を付けない（♡ を手で押したときだけ付く）
-    if (!this.autoUsed()) return;
-    this.db.prepare('UPDATE products SET viewed_at = ? WHERE id = ?').run(Date.now(), productRef);
+    if (!this.autoUsed()) return false;
+    return this.db.prepare('UPDATE products SET viewed_at = ? WHERE id = ?').run(Date.now(), productRef).changes > 0;
   }
 
   /** 閲覧したら自動で「使った」にするか（既定はオン） */

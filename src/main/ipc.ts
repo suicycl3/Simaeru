@@ -124,11 +124,11 @@ export function registerIpc({
 
   registerLocalFilesIpc({ repo, downloads, filesChanged, jobs, send });
 
-  registerBrowserIpc({ repo });
+  registerBrowserIpc({ repo, send });
 
   registerImportsIpc({ repo, downloads, getWindow, send, filesChanged });
 
-  registerViewerIpc({ jobs, repo });
+  registerViewerIpc({ jobs, repo, send });
 
   registerAppIpc({
     repo,

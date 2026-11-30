@@ -153,8 +153,10 @@ export class LibraryQueryStore {
       released: 'p.released_at',
       title: 'p.title',
       maker: 'p.maker',
-      // ゲーム・ツールは起動した日時、それ以外は中身を見た日時。どちらも「使った」ので新しい方で並べる
-      used: 'NULLIF(max(coalesce(i.last_launched_at, 0), coalesce(p.viewed_at, 0)), 0)',
+      // ゲーム・ツールは起動した日時、それ以外は中身を見た日時（♥ の日時）と、利用時間の記録の最後（内部ビューアで見た・再生した）。
+      // どれも「使った」ので一番新しいもので並べる。利用時間の記録は ♥ を自動で付けない設定でも残るので、見た作品はそれで上に来る
+      used: `NULLIF(max(coalesce(i.last_launched_at, 0), coalesce(p.viewed_at, 0),
+        coalesce((SELECT max(ps.ended_at) FROM play_sessions ps WHERE ps.product_ref = p.id), 0)), 0)`,
       // 手元に来た日時（ダウンロード・取り込み）。取り直したら新しい方。見つからなくなったファイルは数えない。
       // 展開してできたフォルダは、元の zip が残っていれば数えない（後から展開しただけで新しくならないように）。
       // 展開して zip を消したときはフォルダしか残らないので、そのフォルダの日時を使う（数えないと、日時が無い作品として最後に回っていた）
