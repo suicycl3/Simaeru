@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ContentEntry, Product } from '@shared/types';
 import { dirName, extOf, PLAYABLE_VIDEO } from '@shared/contentRules';
 import PdfView from './PdfView';
@@ -148,8 +148,6 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
   const zoomBy = (factor: number): void => setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * factor * 100) / 100)));
   /** いま出ている画像の原寸と、画面に出ている大きさの比（「全体」でも実際の倍率が分かるように） */
   const [measured, setMeasured] = useState<{ w: number; h: number; scale: number } | null>(null);
-  // ページや束を変えたら、前の画像の値を残さない（読み込むまでは大きさを出さない）
-  useEffect(() => setMeasured(null), [page, folderIdx]);
   const [prefs] = useViewerPrefs();
   // 開いたときは設定の合わせ方。開いているあいだに設定（⚙）で変えたら、それに切り替える
   const [fit, setFit] = useState<Fit>(prefs.imageFit);
@@ -269,14 +267,6 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
     if (!el || el.scrollHeight <= el.clientHeight + 2) return true;
     return dir > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : el.scrollTop <= 2;
   };
-  // ページを変えたら先頭から見せる（右綴じは右端から）
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    el.scrollTop = 0;
-    el.scrollLeft = rtl ? el.scrollWidth : 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
 
   // 拡大・原寸で大きさを決めるのに、表示できる広さを見ておく
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
@@ -335,7 +325,41 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
 
   /** 大きさを自前で決める表示か（原寸・全体（拡大）・高さ合わせ・拡大縮小）。全体・幅合わせの等倍は CSS に任せる */
   const sized = fit === 'original' || fit === 'fill' || fit === 'height' || zoom !== 1;
-  const shown = spread ? list.slice(page, page + 2) : list.slice(page, page + 1);
+  /** めくった先のページ（これから出すもの） */
+  const target = spread ? list.slice(page, page + 2) : list.slice(page, page + 1);
+  const targetKey = target.map((e) => e.url).join('\n');
+  // 画面に出しているページ。めくった先の画像は裏で読み、読み終わって（デコードまで済んで）から差し替える。
+  // すぐに差し替えると、読み込むまで画像の無いコマや、読みかけで上の方だけ描かれたコマが挟まり、めくるたびに画面がちらつく。
+  // 時間がかかるときは前のページを出したまま、その上に「読み込み中…」を出す（StageImage）
+  const [shown, setShown] = useState(target);
+  const shownKey = shown.map((e) => e.url).join('\n');
+  /** 読み終わった（または諦めて失敗を出す）画像の URL */
+  const [ready, setReady] = useState<ReadonlySet<string>>(() => new Set());
+  const markReady = useCallback((url: string, isReady: boolean): void => {
+    setReady((prev) => {
+      if (prev.has(url) === isReady) return prev;
+      const next = new Set(prev);
+      if (isReady) next.add(url);
+      else next.delete(url);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (targetKey !== shownKey && target.every((e) => ready.has(e.url))) setShown(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, shownKey, ready]);
+  /** めくった先のうち、まだ出していない（裏で読んでいる）もの */
+  const waiting = target.filter((e) => !shown.some((s) => s.url === e.url));
+  // 出すページを変えたら、前の画像の値を残さない（読み込むまでは大きさを出さない）
+  useEffect(() => setMeasured(null), [shownKey]);
+  // 出すページを変えたら先頭から見せる（右綴じは右端から）
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = rtl ? el.scrollWidth : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey]);
   const ordered = rtl ? [...shown].reverse() : shown;
   const current = shown[0] ?? null;
   // 画素の粗さで割り引いた分を戻して、原寸＝100% になるようにする
@@ -492,17 +516,24 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
           }}
         >
           <SharpenFilters />
-          {ordered.map((e) => (
-            <StageImage
-              key={e.url}
-              url={e.url}
-              name={e.name}
-              half={spread}
-              sizing={{ fit, zoom, w: stageSize.w, h: stageSize.h, sized }}
-              prefs={prefs}
-              onMeasure={e.url === current?.url ? setMeasured : undefined}
-            />
-          ))}
+          {/* 出しているページのあとに、裏で読んでいるページを並べる（同じ key のまま移るので、差し替えで読み直さない） */}
+          {[...ordered.map((e, i) => ({ e, edge: { first: i === 0, last: i === ordered.length - 1 }, behind: false })), ...waiting.map((e) => ({ e, edge: null, behind: true }))].map(
+            ({ e, edge, behind }) => (
+              <StageImage
+                key={e.url}
+                url={e.url}
+                name={e.name}
+                half={spread}
+                sizing={{ fit, zoom, w: stageSize.w, h: stageSize.h, sized }}
+                prefs={prefs}
+                behind={behind}
+                first={edge?.first ?? false}
+                last={edge?.last ?? false}
+                onReady={markReady}
+                onMeasure={e.url === current?.url ? setMeasured : undefined}
+              />
+            )
+          )}
           {list.length === 0 && <p className="muted">{t('画像がありません。')}</p>}
         </div>
       )}
@@ -531,6 +562,10 @@ function StageImage({
   half,
   sizing,
   prefs,
+  behind,
+  first,
+  last,
+  onReady,
   onMeasure
 }: {
   url: string;
@@ -539,6 +574,13 @@ function StageImage({
   /** 合わせ方・倍率と表示できる広さ。sized: 大きさを自前で決める（原寸・拡大縮小） */
   sizing: { fit: Fit; zoom: number; w: number; h: number; sized: boolean };
   prefs: ViewerPrefs;
+  /** めくった先のページとして裏で読んでいる（まだ出さない。並びにも入れない） */
+  behind: boolean;
+  /** 並びの端か（拡大して はみ出したとき、端の余白で中央に寄せる） */
+  first: boolean;
+  last: boolean;
+  /** 出してよくなった（読み終わった・諦めて失敗を出す）かを親に伝える */
+  onReady: (url: string, ready: boolean) => void;
   /** 原寸と、いま出ている大きさの比を親に伝える（ツールバーの倍率・情報の表示用） */
   onMeasure?: (info: { w: number; h: number; scale: number } | null) => void;
 }): JSX.Element {
@@ -550,6 +592,12 @@ function StageImage({
   useEffect(() => () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
   }, []);
+  const isReady = state === 'ok' || state === 'error';
+  useEffect(() => {
+    onReady(url, isReady);
+  }, [onReady, url, isReady]);
+  // 外したら「読み終わった」を取り消す（また出すときは読み込みから数える）
+  useEffect(() => () => onReady(url, false), [onReady, url]);
   /** 次の読み直しを予約する。諦める時間を過ぎていれば失敗にする */
   const scheduleRetry = (): void => {
     if (retryTimer.current) return;
@@ -616,14 +664,33 @@ function StageImage({
   return (
     <>
       <img
-        className={`stage__img ${half ? 'stage__img--half' : ''} ${state === 'ok' ? '' : 'stage__img--pending'}`}
+        className={[
+          'stage__img',
+          half && 'stage__img--half',
+          state !== 'ok' && 'stage__img--pending',
+          behind && 'stage__img--behind',
+          first && 'stage__img--first',
+          last && 'stage__img--last'
+        ]
+          .filter(Boolean)
+          .join(' ')}
         src={src}
         alt={name}
         style={style}
         draggable={false}
+        // 大きな画像は、ブラウザが絵を後回しにして「画像の無いコマ」を先に出すことがある。デコードを待ってから描かせる
+        decoding="sync"
         onLoad={(ev) => {
-          setNatural({ w: ev.currentTarget.naturalWidth, h: ev.currentTarget.naturalHeight });
-          setState('ok');
+          const img = ev.currentTarget;
+          const size = { w: img.naturalWidth, h: img.naturalHeight };
+          // デコードまで済ませてから出す（済む前に出すと、描けたところ＝上の方だけが見えるコマが挟まる）
+          void img
+            .decode()
+            .catch(() => undefined)
+            .then(() => {
+              setNatural(size);
+              setState('ok');
+            });
         }}
         onError={() => {
           // 読み直しのあいだは「読み込み中…」のまま（失敗は、諦めるまで出さない）

@@ -358,10 +358,10 @@
   max-height: none;
   max-width: none;
 }
-.stage--sized .stage__img:first-of-type {
+.stage--sized .stage__img--first {
   margin-left: auto;
 }
-.stage--sized .stage__img:last-of-type {
+.stage--sized .stage__img--last {
   margin-right: auto;
 }
 .sharpenDefs {
@@ -1256,6 +1256,17 @@
 .stage__img--pending {
   min-height: 1px;
   min-width: 1px;
+  /* 読み終わる（デコードが済む）までは出さない。読みかけの画像は、届いた上の方だけが描かれる */
+  visibility: hidden;
+}
+/* めくった先の画像。読み終わるまでは前のページを出したまま、見えないところで読む。
+   fixed にして、拡大中のスクロールの広さや、並び（左右の寄せ）に入れない */
+.stage__img--behind {
+  left: 0;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  visibility: hidden;
 }
 .stage__status {
   align-items: center;
