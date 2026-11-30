@@ -128,6 +128,9 @@ function chipLines(labels: string[], width: number): number {
 }
 
 /** 出演者として出す役割（声優・俳優） */
+/** 手元にあるか（ファイルがある、または起動の紐付けが済んでいる）。サイドバーの「ダウンロード済み」と同じ基準 */
+const hasCopy = (p: Product): boolean => p.hasLocalFile || p.installation?.state === 'installed';
+
 const CAST_ROLES = new Set(['声優', '出演', 'CV']);
 
 /** カードに出す出演者。PCゲームは声優を出さない */
@@ -434,9 +437,11 @@ export default function LibraryGrid({
                   ＋
                 </button>
                 {/* 手元の状態は表紙の左下に重ねる（表紙の下に流すとタイトルに重なる） */}
-                {(p.hasLocalFile || p.needsInstall) && (
+                {/* DL済みは、サイドバーの「ダウンロード済み」と同じく、起動の紐付けが済んだ作品も含める
+                    （DMM GAMES PLAYER・導入済みプログラムと紐付けた作品は、アプリ経由のファイルが無くても手元にある） */}
+                {(hasCopy(p) || p.needsInstall) && (
                   <span className="card__badges">
-                    {p.hasLocalFile && <span className="chip chip--have">{t('DL済み')}</span>}
+                    {hasCopy(p) && <span className="chip chip--have">{t('DL済み')}</span>}
                     {p.needsInstall && (
                       <span className="chip chip--install" title={t('ダウンロード済み・インストール（起動の紐付け）がまだです')}>
                         {t('未導入')}
