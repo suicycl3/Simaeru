@@ -29,6 +29,7 @@ Electron に含まれる Chromium などのライセンスは、Electron 本体�
 | 7-Zip | GNU LGPL 2.1 以降（unRAR コードは unRAR ライセンスの制限あり、一部 BSD 3-clause） | https://github.com/ip7z/7zip | 展開・zip の作り直し・rar/7z の読み出し |
 | FFmpeg（LGPL ビルド） | GNU LGPL 2.1 以降 | https://github.com/BtbN/FFmpeg-Builds | WAV → FLAC 変換と検証 |
 | NeeView | MIT | https://github.com/neelabo/NeeView | 漫画・CG 集の外部ビューア |
+| innounp | GNU GPL | https://github.com/jrathlev/InnoUnpacker-Windows-GUI | ゲームのインストーラ（Inno Setup）を実行せずに展開 |
 
 ## ライセンス本文
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { ToolSource, ToolStatus } from '@shared/types';
 
 /**
- * 外部ツール（7-Zip / ffmpeg / NeeView）の場所を探す。
+ * 外部ツール（7-Zip / ffmpeg / NeeView / innounp）の場所を探す。
  *
  * どれも**アプリには同梱しない**。リンクせず別プロセスで呼ぶだけにして、ライセンスをアプリ側に持ち込まない。
  * 探す順番:
@@ -44,12 +44,13 @@ function programDirs(): string[] {
 }
 
 /** 設定画面から入れたツールの置き場所 */
-export function bundledPaths(toolsDir: string): { sevenZip: string; ffmpeg: string; ffprobe: string; neeview: string } {
+export function bundledPaths(toolsDir: string): { sevenZip: string; ffmpeg: string; ffprobe: string; neeview: string; innounp: string } {
   return {
     sevenZip: path.join(toolsDir, '7zip', '7z.exe'),
     ffmpeg: path.join(toolsDir, 'ffmpeg', 'ffmpeg.exe'),
     ffprobe: path.join(toolsDir, 'ffmpeg', 'ffprobe.exe'),
-    neeview: path.join(toolsDir, 'NeeView', 'NeeView.exe')
+    neeview: path.join(toolsDir, 'NeeView', 'NeeView.exe'),
+    innounp: path.join(toolsDir, 'innounp', 'innounp.exe')
   };
 }
 
@@ -114,19 +115,25 @@ export function findNeeView(configured?: string | null, toolsDir?: string): stri
   return resolveNeeView(configured, toolsDir).path;
 }
 
+function resolveInnounp(configured?: string | null, toolsDir?: string): { path: string | null; source: ToolSource } {
+  return resolve('innounp', configured, toolsDir ? bundledPaths(toolsDir).innounp : null, () => which('innounp'));
+}
+
 export function toolStatus(
-  settings: { sevenZipPath?: string; ffmpegPath?: string; neeviewPath?: string },
+  settings: { sevenZipPath?: string; ffmpegPath?: string; neeviewPath?: string; innounpPath?: string },
   toolsDir?: string
 ): ToolStatus {
   const sevenZip = resolveSevenZip(settings.sevenZipPath, toolsDir);
   const ffmpeg = resolveFfmpeg(settings.ffmpegPath, toolsDir);
   const neeview = resolveNeeView(settings.neeviewPath, toolsDir);
+  const innounp = resolveInnounp(settings.innounpPath, toolsDir);
   return {
     sevenZip: sevenZip.path,
     ffmpeg: ffmpeg.path,
     ffprobe: findFfprobe(ffmpeg.path),
     neeview: neeview.path,
-    sources: { sevenZip: sevenZip.source, ffmpeg: ffmpeg.source, neeview: neeview.source },
+    innounp: innounp.path,
+    sources: { sevenZip: sevenZip.source, ffmpeg: ffmpeg.source, neeview: neeview.source, innounp: innounp.source },
     toolsDir: toolsDir ?? null
   };
 }

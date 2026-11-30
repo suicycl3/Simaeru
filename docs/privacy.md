@@ -10,7 +10,7 @@
 | `%APPDATA%\simaeru\library.db` | 購入履歴・手元のファイルの記録・ダウンロードの履歴・設定（SQLite） |
 | `%APPDATA%\simaeru\credentials.dpapi` | 保存した ID/パスワードの控え（暗号化） |
 | `%APPDATA%\simaeru\covers\` | 表紙画像のキャッシュ |
-| `%APPDATA%\simaeru\tools\` | 設定画面から入れた 7-Zip / ffmpeg / NeeView |
+| `%APPDATA%\simaeru\tools\` | 設定画面から入れた 7-Zip / ffmpeg / NeeView / innounp |
 | `%APPDATA%\simaeru\Partitions\` | 各サイトのログインのセッション（Cookie） |
 | `%APPDATA%\simaeru\logs\` | アプリの動きの記録（app.log と1世代前。1本 2MB まで） |
 | `%TEMP%\Simaeru-cache\` | アーカイブの中の音声・動画を再生するときの一時ファイル（上限あり） |
@@ -40,7 +40,7 @@
 |---|---|
 | DMM / FANZA（dmm.co.jp・dmm.com とその配信先） | ログイン、購入履歴・作品情報の取得、ダウンロード、表紙 |
 | DLsite（dlsite.com とその配信先） | 同上 |
-| GitHub（api.github.com・github.com） | 設定の「ツール」で 7-Zip・ffmpeg・NeeView を取得するとき、「アップデートを確認」を押したときだけ（送るのはアプリの名前とバージョン） |
+| GitHub（api.github.com・github.com） | 設定の「ツール」で 7-Zip・ffmpeg・NeeView・innounp を取得するとき、「アップデートを確認」を押したときだけ（送るのはアプリの名前とバージョン） |
 
 MCP サーバー（[MCP](mcp.md)）をオンにしたときだけ、この PC の中（127.0.0.1）で待ち受けます。ほかの PC からはつながらず、鍵を設定した AI のアプリだけが使えます。
 

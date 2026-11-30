@@ -42,7 +42,8 @@ const TEXT = {
     tools: [
       '| 7-Zip | GNU LGPL 2.1 以降（unRAR コードは unRAR ライセンスの制限あり、一部 BSD 3-clause） | https://github.com/ip7z/7zip | 展開・zip の作り直し・rar/7z の読み出し |',
       '| FFmpeg（LGPL ビルド） | GNU LGPL 2.1 以降 | https://github.com/BtbN/FFmpeg-Builds | WAV → FLAC 変換と検証 |',
-      '| NeeView | MIT | https://github.com/neelabo/NeeView | 漫画・CG 集の外部ビューア |'
+      '| NeeView | MIT | https://github.com/neelabo/NeeView | 漫画・CG 集の外部ビューア |',
+      '| innounp | GNU GPL | https://github.com/jrathlev/InnoUnpacker-Windows-GUI | ゲームのインストーラ（Inno Setup）を実行せずに展開 |'
     ],
     texts: '## ライセンス本文'
   },
@@ -70,7 +71,8 @@ const TEXT = {
     tools: [
       '| 7-Zip | GNU LGPL 2.1 or later (unRAR code under the unRAR license restriction, parts BSD 3-clause) | https://github.com/ip7z/7zip | Extracting, rebuilding zips, reading rar/7z |',
       '| FFmpeg (LGPL build) | GNU LGPL 2.1 or later | https://github.com/BtbN/FFmpeg-Builds | WAV → FLAC conversion and verification |',
-      '| NeeView | MIT | https://github.com/neelabo/NeeView | External viewer for manga and CG collections |'
+      '| NeeView | MIT | https://github.com/neelabo/NeeView | External viewer for manga and CG collections |',
+      '| innounp | GNU GPL | https://github.com/jrathlev/InnoUnpacker-Windows-GUI | Extracting game installers (Inno Setup) without running them |'
     ],
     texts: '## License texts'
   }

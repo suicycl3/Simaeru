@@ -652,6 +652,73 @@ app.whenReady().then(async () => {
         log('  -- 7-Zip の SFX モジュールが無いので、自己解凍 exe の確認は飛ばします');
       }
 
+      // Inno Setup のインストーラ（zip の中に setup.exe + setup-1.bin）。作れる道具が無いので、手元のインストーラを指定したときだけ確かめる
+      //   SIMAERU_TEST_INNO=<setup.exe>（続きの .bin は同じフォルダ） SIMAERU_TEST_INNOUNP=<innounp.exe>
+      const innoSetup = process.env.SIMAERU_TEST_INNO;
+      const innounpExe = process.env.SIMAERU_TEST_INNOUNP;
+      if (innoSetup && innounpExe && fs.existsSync(innoSetup) && fs.existsSync(innounpExe)) {
+        log('\n== インストーラ（Inno Setup）の中身を取り出す ==');
+        const { listInnoSetup, innoSlices } = build('src/main/archive/innoSetup.ts', 'innoSetup.cjs');
+        const setupName = path.basename(innoSetup);
+        const slices = innoSlices(innoSetup, fs.readdirSync(path.dirname(innoSetup)));
+        const listed = await listInnoSetup(innounpExe, innoSetup);
+        const appTop = [...new Set(listed.app.map((e) => e.path.split('/')[0]))].sort();
+        /** setup.exe・続きの .bin・readme を置いたフォルダを作る */
+        const stage = (dir) => {
+          fs.mkdirSync(dir, { recursive: true });
+          for (const n of [setupName, ...slices]) fs.copyFileSync(path.join(path.dirname(innoSetup), n), path.join(dir, n));
+          fs.writeFileSync(path.join(dir, 'readme_setup.txt'), 'インストール方法');
+        };
+        const idir = path.join(work, 'lib', 'インストーラ');
+
+        // innounp が無いうちは触らない
+        runner.saveSettings({ autoExtract: true, deleteArchiveAfterExtract: false, innounpPath: '' });
+        const leftDir = path.join(idir, 'RJINNOLEFT');
+        stage(leftDir);
+        const ilid = addProduct('RJINNOLEFT', 'game');
+        repo.addLocalFile({ productRef: ilid, path: leftDir, sizeBytes: 1, kind: 'folder', source: 'extract', derivedFrom: path.join(idir, 'RJINNOLEFT.zip') });
+        if (!runner.tools().innounp) {
+          await runner.extractDownloadedSelfExtracting();
+          check('innounp が無ければインストーラには触らない', repo.jobsForProduct(ilid).length === 0);
+        }
+
+        // 前の版で展開して setup.exe が残ったフォルダ: innounp を入れたあとの起動時の確認で、その場に取り出す
+        runner.saveSettings({ innounpPath: innounpExe });
+        const before = trashed.length;
+        await runner.extractDownloadedSelfExtracting();
+        const ilj = repo.jobsForProduct(ilid);
+        check('innounp を入れたら、setup.exe が残ったフォルダの展開を積む', ilj.length === 1 && ilj[0].source === leftDir, ilj.map((j) => [j.kind, j.source]));
+        const ildone = await jobDone(ilj[0].id, 600000);
+        const leftNames = fs.readdirSync(leftDir).sort();
+        check('インストール先の中身をその場に置き、readme は残す', ildone.state === 'done' && JSON.stringify(leftNames) === JSON.stringify([...appTop, 'readme_setup.txt'].sort()), [ildone.state, ildone.error, ildone.message, leftNames]);
+        check('setup.exe と続きの .bin はごみ箱へ', [setupName, ...slices].every((n) => trashed.slice(before).some((p) => path.basename(p) === n)), trashed.slice(before));
+        check('知らせにインストーラを展開したと出る', /インストーラ（Inno Setup）を展開しました/.test(ildone.message), ildone.message);
+        const fileCount = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, d) => n + (d.isDirectory() ? fileCount(path.join(dir, d.name)) : 1), 0);
+        check('一覧どおりの数を取り出す', fileCount(leftDir) === listed.app.length + 1, [fileCount(leftDir), listed.app.length]);
+        check('済んだあとの確認では積み直さない', (await runner.extractDownloadedSelfExtracting()) === 0);
+
+        // zip の中に setup.exe + .bin（ダウンロードし終えたとき）: 展開に続けて取り出す
+        const zdir = path.join(idir, 'RJINNOZIP');
+        stage(zdir);
+        const izip = path.join(idir, 'RJINNOZIP.zip');
+        const zipped = spawnSync(tools.sevenZip, ['a', '-tzip', '-mx0', izip, path.join(zdir, '*')], { windowsHide: true });
+        check('試験用の zip を作れる', zipped.status === 0, zipped.stderr?.toString());
+        fs.rmSync(zdir, { recursive: true, force: true });
+        const izid = addProduct('RJINNOZIP', 'game');
+        repo.addLocalFile({ productRef: izid, path: izip, sizeBytes: fs.statSync(izip).size, kind: 'archive', source: 'download' });
+        await runner.onDownloadFinished(izid);
+        const izj = repo.jobsForProduct(izid);
+        const izdone = await jobDone(izj[0].id, 600000);
+        const izout = repo.extractedFrom(izip);
+        const izNames = izout ? fs.readdirSync(izout.path).sort() : [];
+        check('zip を展開して、中のインストーラも取り出す', izdone.state === 'done' && JSON.stringify(izNames) === JSON.stringify([...appTop, 'readme_setup.txt'].sort()), [izdone.state, izdone.error, izdone.message, izNames]);
+        check('知らせに中のインストーラも展開したと出る', /中のインストーラ（Inno Setup）も展開しました/.test(izdone.message), izdone.message);
+        check('台帳の大きさは取り出したあとの中身', izout && byPath(izout.path).sizeBytes >= listed.app.reduce((n, e) => n + e.size, 0), izout && byPath(izout.path).sizeBytes);
+        runner.saveSettings({ innounpPath: '' });
+      } else {
+        log('  -- SIMAERU_TEST_INNO / SIMAERU_TEST_INNOUNP が無いので、Inno Setup の確認はしません');
+      }
+
       // 圧縮のまま持つ作品は、自動 FLAC が有効で WAV が多ければ zip の作り直しを積む
       if (voiceZip && tools.ffmpeg) {
         const vid = addProduct('RJAUTOV', 'voice');

@@ -19,6 +19,7 @@ import {
   testArchive
 } from '../archive/sevenZip';
 import { listArchiveEntries } from '../archive/archiveAccess';
+import { extractInnoSetup, innoSlices, listInnoSetup, looksLikeInnoSetup } from '../archive/innoSetup';
 import { readZipIndex } from '../archive/zipReader';
 import { convertTarget, estimateFlac, moveInto } from '../media/flac';
 import { moveItem } from '../download/relocate';
@@ -52,7 +53,8 @@ const KEYS = {
   flacOriginal: 'post.flacOriginal',
   sevenZipPath: 'tools.sevenZip',
   ffmpegPath: 'tools.ffmpeg',
-  neeviewPath: 'viewer.neeview'
+  neeviewPath: 'viewer.neeview',
+  innounpPath: 'tools.innounp'
 } as const;
 
 const DEFAULT_FLAC_MIN = 200 * 1024 * 1024;
@@ -87,8 +89,46 @@ export interface ExtractOptions {
   deleteArchive?: boolean;
   /** 圧縮したまま持つ作品でも消す（「圧縮したまま持つ作品も展開する」設定で、消すと決めたとき） */
   archivedToo?: boolean;
-  /** source は展開済みのフォルダ。中に残っている自己解凍の exe だけを展開する（前の版で展開したもの） */
+  /** source は展開済みのフォルダ。中に残っている自己解凍の exe・インストーラだけを展開する（前の版で展開したもの） */
   innerOnly?: boolean;
+}
+
+/** 展開したフォルダの中に残った、包みの exe。sfx: 自己解凍書庫（7-Zip） / inno: Inno Setup のインストーラ（innounp） */
+interface InnerPacked {
+  file: string;
+  kind: 'sfx' | 'inno';
+}
+
+/** 中の exe を展開した結果。kept: exe（と続きの .bin）をごみ箱に入れられず残した / outside: インストール先の外に入るので取り出さなかった数 */
+interface Unwrapped {
+  kind: InnerPacked['kind'];
+  kept: boolean;
+  outside: number;
+}
+
+/** 中の exe の展開を知らせる文言 */
+const UNWRAP_TEXT = {
+  sfx: {
+    running: () => t('中の自己解凍 exe を展開中'),
+    alsoDone: () => t('中の自己解凍 exe も展開しました'),
+    done: (files: number) => t('中の自己解凍 exe を展開しました（{files} ファイル）', { files }),
+    failed: (reason: string) => t('中の自己解凍 exe は展開できませんでした: {0}', { 0: reason }),
+    kept: () => t('exe はごみ箱に入らなかったので残しています')
+  },
+  inno: {
+    running: () => t('中のインストーラ（Inno Setup）を展開中'),
+    alsoDone: () => t('中のインストーラ（Inno Setup）も展開しました'),
+    done: (files: number) => t('中のインストーラ（Inno Setup）を展開しました（{files} ファイル）', { files }),
+    failed: (reason: string) => t('中のインストーラ（Inno Setup）は展開できませんでした: {0}', { 0: reason }),
+    kept: () => t('インストーラはごみ箱に入らなかったので残しています')
+  }
+} as const;
+
+function unwrapNotes(u: Unwrapped): string[] {
+  return [
+    ...(u.outside > 0 ? [t('インストール先の外に入るファイル {count} 件（フォントなど）は取り出していません', { count: u.outside })] : []),
+    ...(u.kept ? [UNWRAP_TEXT[u.kind].kept()] : [])
+  ];
 }
 
 async function exists(p: string): Promise<boolean> {
@@ -164,7 +204,8 @@ export class JobRunner {
       flacOriginal: original === 'delete' || original === 'keep' ? original : 'trash',
       sevenZipPath: r.getSetting(KEYS.sevenZipPath) ?? '',
       ffmpegPath: r.getSetting(KEYS.ffmpegPath) ?? '',
-      neeviewPath: r.getSetting(KEYS.neeviewPath) ?? ''
+      neeviewPath: r.getSetting(KEYS.neeviewPath) ?? '',
+      innounpPath: r.getSetting(KEYS.innounpPath) ?? ''
     };
   }
 
@@ -187,7 +228,8 @@ export class JobRunner {
     if (next.sevenZipPath !== undefined) r.setSetting(KEYS.sevenZipPath, next.sevenZipPath);
     if (next.ffmpegPath !== undefined) r.setSetting(KEYS.ffmpegPath, next.ffmpegPath);
     if (next.neeviewPath !== undefined) r.setSetting(KEYS.neeviewPath, next.neeviewPath);
-    if (next.sevenZipPath !== undefined || next.ffmpegPath !== undefined || next.neeviewPath !== undefined) clearToolCache();
+    if (next.innounpPath !== undefined) r.setSetting(KEYS.innounpPath, next.innounpPath);
+    if ([next.sevenZipPath, next.ffmpegPath, next.neeviewPath, next.innounpPath].some((v) => v !== undefined)) clearToolCache();
     return this.settings();
   }
 
@@ -254,8 +296,9 @@ export class JobRunner {
   }
 
   /**
-   * このアプリで展開したフォルダのうち、中に自己解凍の exe が1つ残っているだけのもの（zip の中に exe で包んで配られ、
-   * 前の版では exe のまま残していたもの）を、その場で展開に回す。自動で展開する設定のときだけ。
+   * このアプリで展開したフォルダのうち、中に自己解凍の exe・Inno Setup のインストーラが1つ残っているだけのもの
+   * （zip の中に exe で包んで配られ、前の版では exe のまま残していたもの）を、その場で展開に回す。自動で展開する設定のときだけ。
+   * インストーラは innounp があるときだけ（入れたあとの起動で、残っていたものも展開する）。
    * @returns 積んだ数
    */
   private async extractLeftInnerSfx(): Promise<number> {
@@ -266,7 +309,7 @@ export class JobRunner {
       const pending = this.opts.repo
         .jobsForProduct(f.productRef)
         .some((j) => j.source === f.path && (j.state === 'queued' || j.state === 'running'));
-      if (pending || !(await this.innerSfx(f.path))) continue;
+      if (pending || !(await this.innerPacked(f.path))) continue;
       this.opts.repo.addJob({ productRef: f.productRef, kind: 'extract', source: f.path, auto: true, options: { innerOnly: true } });
       queued++;
     }
@@ -278,12 +321,13 @@ export class JobRunner {
   }
 
   /**
-   * 展開したフォルダが「自己解凍の exe が1つあるだけ」なら、その exe。
+   * 展開したフォルダが「自己解凍の exe か Inno Setup のインストーラが1つあるだけ」なら、その exe。
    * 一番上にフォルダがある・exe が2つ以上あるときは、ゲーム本体などの exe かもしれないので null（触らない）。
+   * exe のほかのファイル（readme・インストーラの続きの .bin）はあってよい。
    */
-  private async innerSfx(folder: string): Promise<string | null> {
-    const sevenZip = this.tools().sevenZip;
-    if (!sevenZip) return null;
+  private async innerPacked(folder: string): Promise<InnerPacked | null> {
+    const { sevenZip, innounp } = this.tools();
+    if (!sevenZip && !innounp) return null;
     const items = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
     if (items.some((i) => i.isDirectory())) return null;
     const exes = items.filter((i) => i.isFile() && isSfxCandidate(i.name));
@@ -291,66 +335,103 @@ export class JobRunner {
     const file = path.join(folder, exes[0].name);
     const stat = await fs.stat(file).catch(() => null);
     if (!stat) return null;
-    const stamp = `${stat.size}:${stat.mtimeMs}`;
+    // 使えるツールが増えたら（innounp を入れたら）聞き直す
+    const stamp = `${stat.size}:${stat.mtimeMs}:${sevenZip ? 1 : 0}${innounp ? 1 : 0}`;
     if (this.notSfx.get(file) === stamp) return null;
-    if (await detectSfx(sevenZip, file)) return file;
+    if (sevenZip && (await detectSfx(sevenZip, file))) return { file, kind: 'sfx' };
+    // 見出しで当たりを付けてから、innounp が読めるか（対応している版か）を確かめる。読めないものは起動のたびに積み直さない
+    if (innounp && (await looksLikeInnoSetup(file))) {
+      const listing = await listInnoSetup(innounp, file).catch(() => null);
+      if (listing && listing.app.length > 0) return { file, kind: 'inno' };
+    }
     this.notSfx.set(file, stamp);
     return null;
   }
 
   /**
-   * 展開したフォルダの中の自己解凍の exe を、そのフォルダに展開して exe はごみ箱へ入れる。**exe は実行しない**（7-Zip で取り出す）。
-   * 中身が「フォルダ1つだけ」なら1段上げる（ふつうの展開と同じ）。名前がぶつかったら「名前 (2)」にする。
-   * @returns 展開しなかったら null。kept: exe をごみ箱に入れられず残した
+   * 展開したフォルダの中の自己解凍の exe・インストーラを、そのフォルダに展開して exe はごみ箱へ入れる。
+   * **exe は実行しない**（7-Zip・innounp で取り出す）。インストーラは、インストール先（{app}）に入るものだけを取り出し、
+   * 続きの .bin（setup-1.bin など）も一緒にごみ箱へ入れる。
+   * 中身が「フォルダ1つだけ」なら1段上げる（ふつうの展開と同じ。インストーラは除く）。名前がぶつかったら「名前 (2)」にする。
+   * @returns 展開しなかったら null
    */
-  private async unwrapInnerSfx(jobId: number, folder: string, signal: AbortSignal): Promise<{ kept: boolean } | null> {
-    const file = await this.innerSfx(folder);
-    const exe = this.tools().sevenZip;
-    if (!file || !exe) return null;
-    this.progress(jobId, 0.95, t('中の自己解凍 exe を展開中'));
-    const listing = await listArchiveEntries(file, exe);
-    const expected = listing.entries.filter((e) => !e.isDir).length;
-    const needed = listing.entries.reduce((s, e) => s + e.size, 0);
+  private async unwrapInner(jobId: number, folder: string, signal: AbortSignal): Promise<Unwrapped | null> {
+    const inner = await this.innerPacked(folder);
+    if (!inner) return null;
+    const { file, kind } = inner;
+    const tools = this.tools();
+    const exe = kind === 'sfx' ? tools.sevenZip : tools.innounp;
+    if (!exe) return null;
+    const label = UNWRAP_TEXT[kind].running();
+    this.progress(jobId, 0.95, label);
+
+    let expected: number;
+    let needed: number;
+    let outside = 0;
+    if (kind === 'sfx') {
+      const listing = await listArchiveEntries(file, exe);
+      expected = listing.entries.filter((e) => !e.isDir).length;
+      needed = listing.entries.reduce((s, e) => s + e.size, 0);
+    } else {
+      const listing = await listInnoSetup(exe, file);
+      if (listing.app.length === 0) throw new Error(t('インストール先に入るファイルがありません'));
+      expected = listing.app.length;
+      needed = listing.app.reduce((s, e) => s + e.size, 0);
+      outside = listing.outside;
+    }
     const free = this.opts.freeBytes(folder);
     if (free !== null && free < needed + 512 * 1024 * 1024) {
       throw new Error(
         t('空き容量が足りません（必要 {0} GB / 空き {1} GB）。', { 0: (needed / 1024 ** 3).toFixed(1), 1: (free / 1024 ** 3).toFixed(1) })
       );
     }
-    const onProgress = (fraction: number): void => this.progress(jobId, 0.95 + fraction * 0.04, t('中の自己解凍 exe を展開中'));
+    const onProgress = (fraction: number): void => this.progress(jobId, 0.95 + fraction * 0.04, label);
+    const extract = (dest: string): Promise<void> =>
+      kind === 'sfx'
+        ? extractArchive(exe, file, dest, { signal, onProgress })
+        : extractInnoSetup(exe, file, dest, { total: expected, signal, onProgress });
     const workTemp = path.join(this.opts.workDir, `job-${jobId}`, 'inner');
     let temp = file + EXTRACTING;
     try {
       await fs.rm(temp, { recursive: true, force: true });
       try {
-        await extractArchive(exe, file, temp, { signal, onProgress });
+        await extract(temp);
       } catch (err) {
         await fs.rm(temp, { recursive: true, force: true });
         // 置き場所に書けない（フォルダー アクセスの制御など）ときは、作業フォルダに出してから移す
         if (!(err instanceof Error) || !isAccessDenied(err.message) || signal.aborted) throw err;
         temp = workTemp;
         await fs.rm(temp, { recursive: true, force: true });
-        await extractArchive(exe, file, temp, { signal, onProgress });
+        await extract(temp);
       }
       // 取り出せた数が一覧より少なければ、exe を残してやめる（壊れた展開で元を失わないため）
       const got = (await folderStats(temp)).files;
       if (got < expected) throw new Error(t('取り出せたファイルが一覧より少ないため、やめました（{0} / {1}）', { 0: got, 1: expected }));
       const top = await fs.readdir(temp, { withFileTypes: true });
-      const inner = top.length === 1 && top[0].isDirectory() ? path.join(temp, top[0].name) : temp;
-      for (const name of await fs.readdir(inner)) {
+      // インストーラの中身はインストール先そのものの並びなので、そのまま置く
+      const from = kind === 'sfx' && top.length === 1 && top[0].isDirectory() ? path.join(temp, top[0].name) : temp;
+      for (const name of await fs.readdir(from)) {
         const target = path.join(folder, name);
-        await moveInto(path.join(inner, name), (await exists(target)) ? await uniqueFile(target) : target);
+        await moveInto(path.join(from, name), (await exists(target)) ? await uniqueFile(target) : target);
       }
     } finally {
       await fs.rm(temp, { recursive: true, force: true }).catch(() => undefined);
       await fs.rm(path.dirname(workTemp), { recursive: true, force: true }).catch(() => undefined);
     }
-    try {
-      await this.opts.trashItem(file);
-      return { kept: false };
-    } catch {
-      return { kept: true };
+    const leftovers = [file];
+    if (kind === 'inno') {
+      const names = await fs.readdir(folder).catch(() => [] as string[]);
+      leftovers.push(...innoSlices(file, names).map((n) => path.join(folder, n)));
     }
+    let kept = false;
+    for (const p of leftovers) {
+      try {
+        await this.opts.trashItem(p);
+      } catch {
+        kept = true;
+      }
+    }
+    return { kind, kept, outside };
   }
 
   // ── 積む ───────────────────────────────────────────────
@@ -622,11 +703,9 @@ export class JobRunner {
   private async runExtract(job: JobRow & { options: unknown }, signal: AbortSignal): Promise<void> {
     const archive = job.source;
     const options = (job.options ?? {}) as ExtractOptions;
-    const exe = this.tools().sevenZip;
-    if (!exe) throw new Error(t('7-Zip（7z.exe）が見つかりません。設定画面から入れるか、場所を指定してください。'));
     if (options.innerOnly) {
       if (!(await exists(archive))) throw new Error(t('対象のフォルダが見つかりません。'));
-      const unwrapped = await this.unwrapInnerSfx(job.id, archive, signal);
+      const unwrapped = await this.unwrapInner(job.id, archive, signal);
       const { files, bytes } = await folderStats(archive);
       this.opts.repo.updateLocalFileSize(archive, bytes);
       this.opts.repo.updateJob(job.id, {
@@ -634,7 +713,7 @@ export class JobRunner {
         progress: 1,
         target: archive,
         message: unwrapped
-          ? [t('中の自己解凍 exe を展開しました（{files} ファイル）', { files }), ...(unwrapped.kept ? [t('exe はごみ箱に入らなかったので残しています')] : [])].join(t('・'))
+          ? [UNWRAP_TEXT[unwrapped.kind].done(files), ...unwrapNotes(unwrapped)].join(t('・'))
           : t('展開する exe はありませんでした'),
         result: { folder: archive, files }
       });
@@ -642,6 +721,8 @@ export class JobRunner {
       this.opts.onExtracted?.(job.productRef);
       return;
     }
+    const exe = this.tools().sevenZip;
+    if (!exe) throw new Error(t('7-Zip（7z.exe）が見つかりません。設定画面から入れるか、場所を指定してください。'));
     if (!(await exists(archive))) throw new Error(t('アーカイブが見つかりません（移動・削除された可能性があります）。'));
 
     const already = this.opts.repo.extractedFrom(archive);
@@ -703,17 +784,17 @@ export class JobRunner {
       source: 'extract',
       derivedFrom: archive
     });
-    // 出てきたのが自己解凍の exe 1つだけ（zip の中に、さらに exe で包んで配られたもの）なら、その exe も展開する
+    // 出てきたのが自己解凍の exe・インストーラ 1つだけ（zip の中に、さらに exe で包んで配られたもの）なら、その exe も展開する
     const notes: string[] = [];
-    let unwrapped: { kept: boolean } | null = null;
+    let unwrapped: Unwrapped | null = null;
     try {
-      unwrapped = await this.unwrapInnerSfx(job.id, dest, signal);
+      unwrapped = await this.unwrapInner(job.id, dest, signal);
     } catch (err) {
       if (signal.aborted) throw err;
-      notes.push(t('中の自己解凍 exe は展開できませんでした: {0}', { 0: err instanceof Error ? err.message : String(err) }));
+      const kind = (await this.innerPacked(dest).catch(() => null))?.kind ?? 'sfx';
+      notes.push(UNWRAP_TEXT[kind].failed(err instanceof Error ? err.message : String(err)));
     }
-    if (unwrapped) notes.push(t('中の自己解凍 exe も展開しました'));
-    if (unwrapped?.kept) notes.push(t('exe はごみ箱に入らなかったので残しています'));
+    if (unwrapped) notes.push(UNWRAP_TEXT[unwrapped.kind].alsoDone(), ...unwrapNotes(unwrapped));
     const { files, bytes } = unwrapped ? await folderStats(dest) : outer;
     if (unwrapped) this.opts.repo.updateLocalFileSize(dest, bytes);
 

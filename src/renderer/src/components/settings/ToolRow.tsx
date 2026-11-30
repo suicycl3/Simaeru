@@ -6,8 +6,12 @@ import { formatBytes } from '../../lib/format';
 export const TOOLS: Array<{ key: ToolName; label: string; purpose: string; license: string }> = [
   { key: 'sevenZip', label: '7-Zip', purpose: t('ゲームの展開、zip 以外（rar / 7z）の閲覧、FLAC 化したあとの zip の作り直し'), license: t('LGPL（unRAR 制限あり）') },
   { key: 'ffmpeg', label: 'ffmpeg', purpose: t('WAV → FLAC 変換と、その検証'), license: t('LGPL 版を取得') },
-  { key: 'neeview', label: 'NeeView', purpose: t('漫画・CG 集を外部ビューアで開く（入っていなければ内蔵ビューアで開きます）'), license: 'MIT' }
+  { key: 'neeview', label: 'NeeView', purpose: t('漫画・CG 集を外部ビューアで開く（入っていなければ内蔵ビューアで開きます）'), license: 'MIT' },
+  { key: 'innounp', label: 'innounp', purpose: t('ゲームのインストーラ（Inno Setup の setup.exe）を、実行せずに展開する（入っていなければインストーラのまま残します）'), license: 'GPL' }
 ];
+
+/** 無くてもほかの機能は使えるツール（「見つかりません」の知らせを出さない） */
+export const OPTIONAL_TOOLS: ToolName[] = ['neeview', 'innounp'];
 
 const SOURCE_LABELS: Record<string, string> = {
   configured: t('指定した場所'),

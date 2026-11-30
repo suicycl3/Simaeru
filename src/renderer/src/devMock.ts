@@ -523,8 +523,8 @@ export function installDevMock(): void {
     },
     tools: {
       status: async () => ({
-        status: { sevenZip: null, ffmpeg: null, ffprobe: null, neeview: null, sources: { sevenZip: null, ffmpeg: null, neeview: null }, toolsDir: 'C:/tools' },
-        installed: { sevenZip: null, ffmpeg: null, neeview: null }
+        status: { sevenZip: null, ffmpeg: null, ffprobe: null, neeview: null, innounp: null, sources: { sevenZip: null, ffmpeg: null, neeview: null, innounp: null }, toolsDir: 'C:/tools' },
+        installed: { sevenZip: null, ffmpeg: null, neeview: null, innounp: null }
       })
     },
     // 統計は本物と同じ集計を見本の作品に当てる。書き出しは ffmpeg が無い扱い（保存先の選択を取り消したのと同じ）
