@@ -2400,3 +2400,193 @@ button.cardtag:hover {
   padding: 1px 6px;
 }
 
+
+/* 検索の日付の範囲指定（ツールバーの設定の行） */
+.toolbar__dates {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+.input--date {
+  font-size: 11px;
+  padding: 2px 6px;
+  width: auto;
+}
+
+/* ティア表 */
+.modal__panel--tier {
+  height: calc(100vh - 48px);
+  max-height: calc(100vh - 48px);
+  width: min(1200px, calc(100vw - 48px));
+}
+.tier__bar,
+.tier__picked {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tier__name {
+  width: 220px;
+}
+.tier__message {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.tier__picked {
+  background: var(--selectbar);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+}
+.tier__pickedTitle {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tier__row {
+  background: var(--surface-2);
+  display: flex;
+  margin-bottom: 2px;
+}
+.tier__label {
+  align-items: center;
+  display: flex;
+  flex: 0 0 96px;
+  padding: 4px;
+}
+.tier__labelInput {
+  background: transparent;
+  border: 0;
+  color: #111;
+  font-size: 18px;
+  font-weight: bold;
+  min-width: 0;
+  text-align: center;
+  width: 100%;
+}
+.tier__zone {
+  align-content: flex-start;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: calc(var(--tier-cell) + 4px);
+  min-width: 0;
+  padding: 2px;
+}
+.modal__panel--tier {
+  --tier-cell: 84px;
+}
+.modal__panel--tier.tier--small {
+  --tier-cell: 64px;
+}
+.modal__panel--tier.tier--large {
+  --tier-cell: 116px;
+}
+/* 画像ファイルを持ってきているとき */
+.modal__panel--tier.tier--fileOver {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+}
+.tier__item {
+  background: var(--media-bg);
+  border: 2px solid transparent;
+  cursor: grab;
+  height: var(--tier-cell);
+  overflow: hidden;
+  padding: 0;
+  width: var(--tier-cell);
+}
+.tier__item--on {
+  border-color: var(--accent);
+}
+.tier__item img {
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  width: 100%;
+}
+.tier__noCover {
+  color: var(--text);
+  display: block;
+  font-size: 10px;
+  line-height: 1.3;
+  max-height: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 2px;
+  pointer-events: none;
+}
+.tier__tools {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0 8px;
+}
+.tier__tools input[type='color'] {
+  background: none;
+  border: 0;
+  height: 22px;
+  padding: 0;
+  width: 28px;
+}
+.tier__addRow {
+  margin-top: 6px;
+}
+.tier__poolHead {
+  margin: 14px 0 2px;
+}
+.tier__hint {
+  font-size: 11px;
+  margin: 0 0 6px;
+}
+.tier__pool {
+  background: var(--inset);
+  display: flex;
+  min-height: 96px;
+}
+
+.tier__noCover--text {
+  align-items: center;
+  display: flex;
+  font-size: 12px;
+  font-weight: bold;
+  height: 100%;
+  justify-content: center;
+  text-align: center;
+}
+.tier__text {
+  width: 160px;
+}
+.tier__export {
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+}
+.tier__field {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+.tier__quality {
+  min-width: 2em;
+  text-align: right;
+}
+.tier__menuWrap {
+  position: relative;
+}
+.tier__menu {
+  min-width: 220px;
+}

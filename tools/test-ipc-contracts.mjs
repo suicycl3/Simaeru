@@ -223,6 +223,49 @@ try {
   assert.deepEqual(playlistCalls.slice(-4), [['add', 1, [5]], ['remove', 1, [5]], ['rename', 1, '後で見る'], ['delete', 1]]);
   console.log('PASS playlist IPC channels, 作成時の同時追加、空名の拒否と変更通知');
 
+  // ── ティア表 ──
+  const tierCalls = [];
+  const usedTierImages = new Set();
+  const tierRepo = { tiers: new Proxy({}, { get: (_t, method) => (...args) => {
+    tierCalls.push([method, ...args]);
+    if (method === 'imageFiles') return [];
+    if (method === 'usedImageFiles') return usedTierImages;
+    if (method === 'addCustom') return { added: args[1].length, overflow: 0 };
+    if (method === 'get') return { id: args[0], name: '表' };
+    return method;
+  } }) };
+  load('tiers').registerTiersIpc({ repo: tierRepo, getWindow: () => null });
+  assert.deepEqual(channels('tiers:'), ['tiers:list', 'tiers:get', 'tiers:create', 'tiers:duplicate', 'tiers:rename', 'tiers:delete',
+    'tiers:add', 'tiers:addImages', 'tiers:addText', 'tiers:save', 'tiers:covers', 'tiers:exportImage'].sort());
+  invoke('tiers:create', ' 表 '); invoke('tiers:add', 1, [2]);
+  assert.deepEqual(tierCalls, [['create', '表'], ['add', 1, [2]]]);
+  assert.throws(() => invoke('tiers:create', '  '));
+  assert.throws(() => invoke('tiers:addText', 1, '  '));
+  invoke('tiers:addText', 1, ' 一位 ');
+  assert.deepEqual(tierCalls.at(-1), ['addCustom', 1, [{ imageFile: null, label: '一位' }]]);
+  invoke('tiers:duplicate', 1);
+  assert.deepEqual(tierCalls.at(-1), ['duplicate', 1, '表 のコピー']);
+  // 画像は中身で確かめる（拡張子は見ない）。読めないものは名前を返し、読めたものは covers に置く
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const added = await invoke('tiers:addImages', 1, [{ name: 'best.webp', data: png }, { name: 'note.png', data: new TextEncoder().encode('not an image') }]);
+  assert.deepEqual(added.rejected, ['note.png']);
+  const [, , [entry]] = tierCalls.findLast((c) => c[0] === 'addCustom');
+  assert.match(entry.imageFile, /^tier-[0-9a-f]{40}\.png$/);
+  assert.equal(entry.label, 'best');
+  assert.ok(fs.existsSync(path.join(work, 'covers', entry.imageFile)), '足した画像を covers に置く');
+  // どの表も使わなくなった画像は、保存のあとに消す（表紙は消さない）
+  fs.writeFileSync(path.join(work, 'covers', 'cover.jpg'), 'x');
+  invoke('tiers:save', 1, { tiers: [], items: [] });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(!fs.existsSync(path.join(work, 'covers', entry.imageFile)), '使わない画像は消す');
+  assert.ok(fs.existsSync(path.join(work, 'covers', 'cover.jpg')), '表紙は残す');
+  assert.deepEqual(invoke('tiers:covers', 1), {});
+  // 保存先の選択を取り消したら書かない。形式は PNG・JPEG・WebP
+  for (const format of ['png', 'jpg', 'webp']) assert.equal(await invoke('tiers:exportImage', new Uint8Array([1]), 'x', format), null);
+  await assert.rejects(invoke('tiers:exportImage', new Uint8Array([1]), 'x', 'bmp'));
+  await assert.rejects(invoke('tiers:exportImage', new Uint8Array(), 'x', 'png'));
+  console.log('PASS tier IPC channels, 名前・文字の確認, 画像の取り込みと片付け, 書き出しの形式と取り消し');
+
   // ── 統計・書き出し ─────────────────────────────────
   const statsSettings = new Map();
   let extraStatsRows = [];

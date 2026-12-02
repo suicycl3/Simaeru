@@ -1,6 +1,51 @@
 import type { DB } from './database';
+import { parseDay, timeBounds, type DateField } from '@shared/dateRange';
 import type { LibraryQuery, LibraryPage, SearchField, Product } from '@shared/types';
 import { HAVE, NEEDS_INSTALL, INSTALLED, LINKABLE, BROKEN, IN_COMPILATION, SELECT_COLUMNS, toProduct, type ProductRow } from './productRows';
+
+/**
+ * 手元に来た日時（ダウンロード・取り込み）。取り直したら新しい方。見つからなくなったファイルは数えない。
+ * 展開してできたフォルダは、元の zip が残っていれば数えない（後から展開しただけで新しくならないように）。
+ * 展開して zip を消したときはフォルダしか残らないので、そのフォルダの日時を使う（数えないと、日時が無い作品として最後に回っていた）
+ */
+const DOWNLOADED_AT =
+  '(SELECT coalesce(max(CASE WHEN lf.derived_from IS NULL THEN lf.added_at END), max(lf.added_at)) FROM local_files lf WHERE lf.product_ref = p.id AND lf.missing_at IS NULL)';
+
+/** 日付の範囲指定の条件。指定が無ければ null */
+function dateCondition(q: LibraryQuery, params: Record<string, unknown>): string | null {
+  const from = parseDay(q.dateFrom);
+  const to = parseDay(q.dateTo);
+  if (!q.dateField || (!from && !to)) return null;
+
+  // 購入日・発売日は 'YYYY-MM-DD…' の文字列なので、先頭の日付どうしを比べる
+  const text = (column: string): string => {
+    params.dateFrom = from ?? '0000-00-00';
+    params.dateTo = to ?? '9999-99-99';
+    return `substr(${column}, 1, 10) BETWEEN @dateFrom AND @dateTo`;
+  };
+  const time = (): void => {
+    const bounds = timeBounds(from, to);
+    params.timeFrom = bounds.from;
+    params.timeTo = bounds.to;
+  };
+  const within = (column: string): string => `(${column} >= @timeFrom AND ${column} < @timeTo)`;
+
+  const conditions: Record<DateField, () => string> = {
+    purchased: () => text('p.purchased_at'),
+    released: () => text('p.released_at'),
+    downloaded: () => {
+      time();
+      return within(DOWNLOADED_AT);
+    },
+    // 最後に使った日だけで見ると、あとでもう一度使った作品が過去の期間から消えるので、残っている記録のどれかが入れば当てる
+    used: () => {
+      time();
+      return `(${within('p.viewed_at')} OR ${within('i.last_launched_at')} OR EXISTS (SELECT 1 FROM play_sessions ps
+        WHERE ps.product_ref = p.id AND ps.ended_at >= @timeFrom AND ps.started_at < @timeTo))`;
+    }
+  };
+  return conditions[q.dateField]?.() ?? null;
+}
 
 export class LibraryQueryStore {
   constructor(private db: DB) {}
@@ -99,6 +144,9 @@ export class LibraryQueryStore {
       where.push("i.id IS NOT NULL AND i.state = 'installed'");
     }
 
+    const dated = dateCondition(q, params);
+    if (dated) where.push(dated);
+
     const search = (q.search ?? '').trim();
     const from = 'FROM products p LEFT JOIN installations i ON i.product_ref = p.id';
     let regexError: string | null = null;
@@ -157,11 +205,8 @@ export class LibraryQueryStore {
       // どれも「使った」ので一番新しいもので並べる。利用時間の記録は ♥ を自動で付けない設定でも残るので、見た作品はそれで上に来る
       used: `NULLIF(max(coalesce(i.last_launched_at, 0), coalesce(p.viewed_at, 0),
         coalesce((SELECT max(ps.ended_at) FROM play_sessions ps WHERE ps.product_ref = p.id), 0)), 0)`,
-      // 手元に来た日時（ダウンロード・取り込み）。取り直したら新しい方。見つからなくなったファイルは数えない。
-      // 展開してできたフォルダは、元の zip が残っていれば数えない（後から展開しただけで新しくならないように）。
-      // 展開して zip を消したときはフォルダしか残らないので、そのフォルダの日時を使う（数えないと、日時が無い作品として最後に回っていた）
-      downloaded:
-        '(SELECT coalesce(max(CASE WHEN lf.derived_from IS NULL THEN lf.added_at END), max(lf.added_at)) FROM local_files lf WHERE lf.product_ref = p.id AND lf.missing_at IS NULL)',
+      // 手元に来た日時（ダウンロード・取り込み）
+      downloaded: DOWNLOADED_AT,
       // 累計のプレイ時間（記録の無い作品は最後）
       playtime: '(SELECT sum(ps.ended_at - ps.started_at) FROM play_sessions ps WHERE ps.product_ref = p.id)',
       // プレイリストの中の並び（そのプレイリストで絞っているときだけ意味がある）

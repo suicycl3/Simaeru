@@ -41,6 +41,7 @@ DMM GAMES PLAYER は URL スキーム（`dmmgameplayer://`）で起動を依頼�
 | `db/schema.ts` | 移行の SQL（`MIGRATIONS`、配列の長さが現在の版） |
 | `db/repo.ts` | 問い合わせと更新（作品・インストール・ダウンロード・台帳・ジョブ・作り置き・設定） |
 | `db/playlistStore.ts` | プレイリスト（作る・名前を変える・消す・出し入れ・並び） |
+| `db/tierStore.ts` | ティア表（段の定義と、作品・自分の画像・文字の並び） |
 | `security/appPages.ts` | アプリの画面だけに preload の API と IPC を使わせる守り（窓の移動・新しい窓・IPC の呼び出し元） |
 | `auth/loginWindow.ts` | ログインウィンドウと、保存した ID/パスワードの入力 |
 | `auth/credentials.ts` | ID/パスワードの暗号化保存 |
@@ -158,6 +159,7 @@ DMM GAMES PLAYER は URL スキーム（`dmmgameplayer://`）で起動を依頼�
 | ID/パスワード | `credentials:list`・`credentials:get`・`credentials:reveal`・`credentials:clear`（保存を含む） |
 | 一覧 | `library:query`・`library:facets`・`library:makers`・`library:tags`・`library:workTypes`・`library:product`・`library:detail`・`library:setFavorite`・`library:setUsed`・`library:autoUsed`・`library:setAutoUsed`・`library:markViewed`・`library:files`・`library:files2`・`library:removeFile`・`library:refreshLocal`・`library:trashFiles`・`library:trashPlan`・`library:trashMany`・`library:compilation`・`library:compilationGuess`・`library:setCompilationGuess`・`library:compilationCandidates`・`library:setCompilationOverride`・`library:refreshCatalog`・`library:openCompilationItem` |
 | プレイリスト | `playlists:list`・`playlists:create`・`playlists:rename`・`playlists:delete`・`playlists:add`・`playlists:remove`・`playlists:of` |
+| ティア表 | `tiers:list`・`tiers:get`・`tiers:create`・`tiers:duplicate`・`tiers:rename`・`tiers:delete`・`tiers:add`・`tiers:addImages`・`tiers:addText`・`tiers:save`・`tiers:covers`・`tiers:exportImage` |
 | 統計・書き出し | `stats:summary`・`stats:race`・`stats:tagRules`・`stats:setTagRule`・`stats:clearExcluded`・`stats:dictionary`・`stats:editDictionary`・`stats:dismissSuggestion`・`stats:exportBegin`・`stats:exportFrame`・`stats:exportEnd`・`stats:exportCancel` |
 | 同期 | `sync:start`・`sync:cancel`・`sync:lastAt` |
 | 詳細の順次取得 | `meta:status`・`meta:setEnabled`・`meta:setSpeed`・`meta:runNow`・`meta:refetchAll` |

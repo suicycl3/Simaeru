@@ -25,6 +25,7 @@ import { registerPlayerIpc } from './ipc/player';
 import { registerRelocationIpc } from './ipc/relocation';
 import { registerStatsIpc } from './ipc/stats';
 import { registerSyncIpc } from './ipc/sync';
+import { registerTiersIpc } from './ipc/tiers';
 import { registerToolsIpc } from './ipc/tools';
 import { registerViewerIpc } from './ipc/viewer';
 import { JobRunner } from './jobs/jobRunner';
@@ -150,6 +151,8 @@ export function registerIpc({
   registerPlayerIpc({ repo });
 
   registerPlaylistsIpc({ repo, send });
+
+  registerTiersIpc({ repo, getWindow });
 
   registerStatsIpc({ repo, jobs, workDir, getWindow });
 

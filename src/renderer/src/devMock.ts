@@ -3,6 +3,8 @@
  * Electron 上では window.api が preload から入っているので何もしない。
  * production ビルドには入らない（main.tsx で import.meta.env.DEV ガードしている）。
  */
+import { parseDay, timeBounds } from '@shared/dateRange';
+import { MAX_TIER_ITEMS, defaultTiers, normalizeLayout, sniffImage, type TierBoard, type TierLayout, type TierUpload } from '@shared/tierList';
 import type {
   Category,
   CredentialSummary,
@@ -169,6 +171,17 @@ export function installDevMock(): void {
     // 本物と同じく、ブランドは複数指定でOR
     if (q.makers?.length) rows = rows.filter((p) => q.makers!.includes(p.maker ?? ''));
     if (q.favoriteOnly) rows = rows.filter((p) => p.favoriteAt);
+    const from = parseDay(q.dateFrom);
+    const to = parseDay(q.dateTo);
+    if (q.dateField && (from || to)) {
+      const bounds = timeBounds(from, to);
+      rows = rows.filter((p) => {
+        // 見本はダウンロード日を持たないので、ダウンロード日で絞ると 0 件になる
+        if (q.dateField === 'used') return !!p.viewedAt && p.viewedAt >= bounds.from && p.viewedAt < bounds.to;
+        const day = (q.dateField === 'purchased' ? p.purchasedAt : q.dateField === 'released' ? p.releasedAt : null)?.slice(0, 10);
+        return !!day && (!from || day >= from) && (!to || day <= to);
+      });
+    }
     if (q.usedOnly) rows = rows.filter((p) => p.viewedAt);
     if (q.localState === 'have') rows = rows.filter((p) => p.hasLocalFile);
     if (q.localState === 'none') rows = rows.filter((p) => !p.hasLocalFile);
@@ -244,6 +257,9 @@ export function installDevMock(): void {
   const toPlaylist = (p: { id: number; name: string; items: number[]; createdAt: number; updatedAt: number }): Playlist => ({
     id: p.id, name: p.name, count: p.items.length, createdAt: p.createdAt, updatedAt: p.updatedAt
   });
+
+  const mockTiers: TierBoard[] = [];
+  let mockTierItem = 0;
 
   let closeAction: 'ask' | 'tray' | 'quit' = 'ask';
   const startup = { openAtLogin: false, startInTray: true, disabledByWindows: false };
@@ -366,6 +382,90 @@ export function installDevMock(): void {
       },
       detail: async () => ({ supported: false }),
       files: async () => null
+    },
+    tiers: {
+      list: async () => mockTiers.map((b) => ({ id: b.id, name: b.name, count: b.items.length, updatedAt: Date.now() })),
+      get: async (id: number) => structuredClone(mockTiers.find((b) => b.id === id) ?? null),
+      create: async (name: string) => {
+        const board: TierBoard = { id: Math.max(0, ...mockTiers.map((b) => b.id)) + 1, name, tiers: defaultTiers(), items: [] };
+        mockTiers.push(board);
+        return structuredClone(board);
+      },
+      rename: async (id: number, name: string) => {
+        const board = mockTiers.find((b) => b.id === id);
+        if (board) board.name = name;
+      },
+      remove: async (id: number) => {
+        const at = mockTiers.findIndex((b) => b.id === id);
+        if (at >= 0) mockTiers.splice(at, 1);
+      },
+      duplicate: async (id: number) => {
+        const source = mockTiers.find((b) => b.id === id);
+        if (!source) return null;
+        const copy: TierBoard = {
+          ...structuredClone(source),
+          id: Math.max(0, ...mockTiers.map((b) => b.id)) + 1,
+          name: `${source.name} のコピー`,
+          items: source.items.map((i) => ({ ...i, id: ++mockTierItem }))
+        };
+        mockTiers.push(copy);
+        return structuredClone(copy);
+      },
+      add: async (id: number, productRefs: number[]) => {
+        const board = mockTiers.find((b) => b.id === id);
+        let added = 0;
+        let overflow = 0;
+        for (const p of all.filter((x) => productRefs.includes(x.id))) {
+          if (!board || board.items.some((i) => i.productRef === p.id)) continue;
+          if (board.items.length >= MAX_TIER_ITEMS) overflow++;
+          else {
+            board.items.push({ id: ++mockTierItem, kind: 'work', productRef: p.id, tier: null, title: p.title, maker: p.maker, coverPath: p.coverPath, coverUrl: p.coverUrl });
+            added++;
+          }
+        }
+        return { added, overflow };
+      },
+      // 見本は libcover:// が無いので、足した画像は data: URL で持つ
+      addImages: async (id: number, files: TierUpload[]) => {
+        const board = mockTiers.find((b) => b.id === id);
+        const rejected: string[] = [];
+        let added = 0;
+        for (const f of files) {
+          const kind = sniffImage(f.data);
+          if (!board || !kind) {
+            rejected.push(f.name);
+            continue;
+          }
+          const url = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.readAsDataURL(new Blob([new Uint8Array(f.data)], { type: `image/${kind === 'jpg' ? 'jpeg' : kind}` }));
+          });
+          board.items.push({ id: ++mockTierItem, kind: 'image', productRef: null, tier: null, title: f.name.replace(/\.[^.]+$/, ''), maker: null, coverPath: null, coverUrl: url });
+          added++;
+        }
+        return { added, overflow: 0, rejected };
+      },
+      addText: async (id: number, text: string) => {
+        const board = mockTiers.find((b) => b.id === id);
+        board?.items.push({ id: ++mockTierItem, kind: 'text', productRef: null, tier: null, title: text, maker: null, coverPath: null, coverUrl: null });
+        return { added: board ? 1 : 0, overflow: 0 };
+      },
+      save: async (id: number, layout: TierLayout) => {
+        const board = mockTiers.find((b) => b.id === id);
+        if (!board) return;
+        const next = normalizeLayout(layout);
+        board.tiers = next.tiers;
+        board.items = next.items.flatMap((p) => {
+          const item = board.items.find((i) => i.id === p.id);
+          return item ? [{ ...item, tier: p.tier }] : [];
+        });
+      },
+      covers: async (id: number) =>
+        Object.fromEntries(
+          (mockTiers.find((b) => b.id === id)?.items ?? []).filter((i) => i.coverUrl?.startsWith('data:')).map((i) => [i.id, i.coverUrl as string])
+        ),
+      exportImage: async () => null
     },
     playlists: {
       list: async () => mockPlaylists.map(toPlaylist),

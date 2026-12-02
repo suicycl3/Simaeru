@@ -1,7 +1,24 @@
+import type { DateField } from '@shared/dateRange';
 import { SEARCH_FIELD_LABELS, type SearchField, type SortDir, type SortKey } from '@shared/types';
 import ClearableInput from './ClearableInput';
 import MenuButton from './MenuButton';
 import { t } from '@shared/i18n';
+
+export interface DateRange {
+  field: DateField | '';
+  /** 'YYYY-MM-DD'。未入力は '' */
+  from: string;
+  to: string;
+}
+
+export const NO_DATE_RANGE: DateRange = { field: '', from: '', to: '' };
+
+const DATE_FIELDS: Array<{ value: DateField; label: string }> = [
+  { value: 'purchased', label: t('購入日') },
+  { value: 'used', label: t('利用日') },
+  { value: 'released', label: t('発売日') },
+  { value: 'downloaded', label: t('ダウンロード日') }
+];
 
 interface Props {
   search: string;
@@ -14,6 +31,9 @@ interface Props {
   /** 検索の対象。既定はタイトルとブランド */
   searchFields: SearchField[];
   onSearchFields: (fields: SearchField[]) => void;
+  /** 日付の範囲指定。field が '' なら指定しない */
+  dateRange: DateRange;
+  onDateRange: (v: DateRange) => void;
   sortKey: SortKey;
   onSortKey: (v: SortKey) => void;
   /** シャッフルの並びを作り直す */
@@ -27,6 +47,8 @@ interface Props {
   onShowTags: (v: boolean) => void;
   /** タグ・声優・サークルなどの索引を開く */
   onOpenIndex: () => void;
+  /** ティア表を開く */
+  onOpenTiers: () => void;
   /** グリッドのカードの大きさ（列の数） */
   cardSize: 'small' | 'medium' | 'large';
   onCardSize: (v: 'small' | 'medium' | 'large') => void;
@@ -84,6 +106,8 @@ export default function Toolbar({
   regexError,
   searchFields,
   onSearchFields,
+  dateRange,
+  onDateRange,
   sortKey,
   onSortKey,
   onReshuffle,
@@ -94,6 +118,7 @@ export default function Toolbar({
   showTags,
   onShowTags,
   onOpenIndex,
+  onOpenTiers,
   cardSize,
   onCardSize,
   total,
@@ -147,6 +172,52 @@ export default function Toolbar({
               {t(SEARCH_FIELD_LABELS[f])}
             </label>
           ))}
+        </div>
+        <div className="toolbar__dates">
+          <select
+            className="select select--xs"
+            value={dateRange.field}
+            aria-label={t('日付で絞り込む')}
+            title={t('日付の範囲で絞り込みます')}
+            onChange={(e) => {
+              const field = e.target.value as DateField | '';
+              onDateRange(field ? { ...dateRange, field } : NO_DATE_RANGE);
+            }}
+          >
+            <option value="">{t('日付の指定なし')}</option>
+            {DATE_FIELDS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+          {dateRange.field && (
+            <>
+              <input
+                type="date"
+                className="input input--date"
+                value={dateRange.from}
+                max={dateRange.to || undefined}
+                aria-label={t('開始日')}
+                onChange={(e) => onDateRange({ ...dateRange, from: e.target.value })}
+              />
+              <span className="muted">〜</span>
+              <input
+                type="date"
+                className="input input--date"
+                value={dateRange.to}
+                min={dateRange.from || undefined}
+                aria-label={t('終了日')}
+                onChange={(e) => onDateRange({ ...dateRange, to: e.target.value })}
+              />
+              <button className="link" onClick={() => onDateRange(NO_DATE_RANGE)}>
+                {t('解除')}
+              </button>
+              {dateRange.from && dateRange.to && dateRange.from > dateRange.to && (
+                <span className="toolbar__regexError">{t('開始日が終了日より後です')}</span>
+              )}
+            </>
+          )}
         </div>
         {regexError && <span className="toolbar__regexError">{t('式が不正です: {regexError}', { regexError })}</span>}
       </div>
@@ -219,6 +290,9 @@ export default function Toolbar({
         onClick={onOpenIndex}
       >
         📇 {t('索引')}
+      </button>
+      <button className="btn btn--ghost" title={t('作品を段に並べて順位を付けます')} onClick={onOpenTiers}>
+        🏆 {t('ティア表')}
       </button>
       </div>
 

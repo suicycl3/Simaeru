@@ -25,13 +25,14 @@ import CredentialsDialog from './components/CredentialsDialog';
 import DownloadPanel from './components/DownloadPanel';
 import SettingsPanel, { toSettingsSection, type SettingsSection } from './components/SettingsPanel';
 import ImportPanel from './components/ImportPanel';
-import Toolbar from './components/Toolbar';
+import Toolbar, { NO_DATE_RANGE, type DateRange } from './components/Toolbar';
 import LibraryGrid, { type CardSize } from './components/LibraryGrid';
 import DetailPanel from './components/DetailPanel';
 import StatusBar from './components/StatusBar';
 import SyncHistory from './components/SyncHistory';
 import SelectionReview from './components/SelectionReview';
 import IndexPage from './components/IndexPage';
+import TierPage from './components/TierPage';
 import PlaylistPicker from './components/PlaylistPicker';
 import { installDialogFocus } from './lib/dialogFocus';
 import { t } from '@shared/i18n';
@@ -82,6 +83,7 @@ export default function App(): JSX.Element {
   const [selectedCreators, setSelectedCreators] = useState<string[]>([]);
   const [searchFields, setSearchFields] = useState<SearchField[]>(['title', 'maker']);
   const [search, setSearch] = useState('');
+  const [dateRange, setDateRange] = useState<DateRange>(NO_DATE_RANGE);
   const [useRegex, setUseRegex] = useState(false);
   const [regexError, setRegexError] = useState<string | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -177,6 +179,8 @@ export default function App(): JSX.Element {
   const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   /** 索引（タグ・人・ブランドの一覧） */
   const [indexOpen, setIndexOpen] = useState(false);
+  /** ティア表 */
+  const [tierOpen, setTierOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 画面の右下に少しだけ出す知らせ（ダウンロードをキューに入れた、など） */
   const [toast, setToast] = useState<{ text: string; id: number; downloads: boolean } | null>(null);
@@ -247,7 +251,7 @@ export default function App(): JSX.Element {
         changed.clear();
         void refreshFacets();
         const q = queryRef.current;
-        if (refs.includes(null) || !!q.localState || q.sortKey === 'used') {
+        if (refs.includes(null) || !!q.localState || q.sortKey === 'used' || q.dateField === 'used' || q.dateField === 'downloaded') {
           void reloadFirstPage();
           return;
         }
@@ -317,6 +321,9 @@ export default function App(): JSX.Element {
       workTypes: selectedWorkTypes,
       creators: selectedCreators,
       searchFields,
+      dateField: dateRange.field || undefined,
+      dateFrom: dateRange.from || undefined,
+      dateTo: dateRange.to || undefined,
       favoriteOnly,
       usedOnly,
       playlistId,
@@ -336,6 +343,7 @@ export default function App(): JSX.Element {
       selectedWorkTypes,
       selectedCreators,
       searchFields,
+      dateRange,
       favoriteOnly,
       usedOnly,
       playlistId,
@@ -585,6 +593,7 @@ export default function App(): JSX.Element {
       if (credentialSite) setCredentialSite(null);
       else if (syncHistoryOpen) setSyncHistoryOpen(false);
       else if (indexOpen) setIndexOpen(false);
+      else if (tierOpen) setTierOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (downloadOpen) setDownloadOpen(false);
       else if (importOpen) setImportOpen(false);
@@ -595,7 +604,7 @@ export default function App(): JSX.Element {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [credentialSite, syncHistoryOpen, indexOpen, settingsOpen, downloadOpen, importOpen, selecting, selectedId]);
+  }, [credentialSite, syncHistoryOpen, indexOpen, tierOpen, settingsOpen, downloadOpen, importOpen, selecting, selectedId]);
 
   /** 一覧に出ていない作品（総集編の収録作品から開いたものなど）の詳細 */
   const [offList, setOffList] = useState<Product | null>(null);
@@ -689,6 +698,8 @@ export default function App(): JSX.Element {
           regexError={regexError}
           searchFields={searchFields}
           onSearchFields={setSearchFields}
+          dateRange={dateRange}
+          onDateRange={setDateRange}
           sortKey={sortKey}
           onSortKey={chooseSortKey}
           onReshuffle={() => setShuffleSeed(newShuffleSeed())}
@@ -701,6 +712,7 @@ export default function App(): JSX.Element {
           cardSize={cardSize}
           onCardSize={setCardSize}
           onOpenIndex={() => setIndexOpen(true)}
+          onOpenTiers={() => setTierOpen(true)}
           total={total}
           onDownloadAll={() => void shownIds().then((ids) => enqueue(ids, true))}
           canTrash={!!localState && localState !== 'none'}
@@ -778,6 +790,14 @@ export default function App(): JSX.Element {
             </button>
             <button
               className="btn btn--xs btn--ghost"
+              disabled={checkedIds.size === 0}
+              title={t('ティア表を開いて、選んだ作品を足します')}
+              onClick={() => setTierOpen(true)}
+            >
+              {t('ティア表に追加')}
+            </button>
+            <button
+              className="btn btn--xs btn--ghost"
               onClick={() => {
                 setSelecting(false);
                 setCheckedIds(new Set());
@@ -794,7 +814,7 @@ export default function App(): JSX.Element {
               setSearch(''); setDebouncedSearch(''); setUseRegex(false);
               setSelectedCategories([]); setSelectedSites([]); setSelectedMakers([]);
               setSelectedTags([]); setSelectedWorkTypes([]); setSelectedCreators([]);
-              setFavoriteOnly(false); setLocalState(null); setSearchFields(['title', 'maker']);
+              setFavoriteOnly(false); setLocalState(null); setSearchFields(['title', 'maker']); setDateRange(NO_DATE_RANGE);
             }}>{t('条件を解除')}</button>
             <button className="link" onClick={() => setImportOpen(true)}>{t('取り込み')}</button>
           </div>
@@ -902,6 +922,15 @@ export default function App(): JSX.Element {
             else setSelectedCreators([value]);
             setIndexOpen(false);
           }}
+        />
+      )}
+      {tierOpen && (
+        <TierPage
+          onClose={() => setTierOpen(false)}
+          playlists={playlists}
+          checkedIds={[...checkedIds]}
+          shownTotal={total}
+          getShownIds={shownIds}
         />
       )}
       {syncHistoryOpen && <SyncHistory busy={syncing} onClose={() => setSyncHistoryOpen(false)} onRetry={(keys) => void startSync(undefined, keys)} />}

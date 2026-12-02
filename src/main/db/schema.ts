@@ -648,5 +648,29 @@ export const MIGRATIONS: string[] = [
   //      番号をそろえるために空けておく（作られていれば消す。ほかの台帳では何もしない）
   `
   DROP TABLE IF EXISTS review_drafts;
+  `,
+
+  // v37: ティア表（作品・自分の画像・文字を段に並べて順位を付ける一覧）。段の定義は JSON、tier が NULL の項目は未分類。
+  //      項目は作品（product_ref）か、自分で足した画像（image_file。表紙と同じ covers に置く）か、文字だけ（label）
+  `
+  CREATE TABLE tier_lists (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT    NOT NULL,
+    tiers       TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+  CREATE TABLE tier_items (
+    id          INTEGER PRIMARY KEY,
+    list_ref    INTEGER NOT NULL REFERENCES tier_lists(id) ON DELETE CASCADE,
+    product_ref INTEGER REFERENCES products(id) ON DELETE CASCADE,
+    image_file  TEXT,
+    label       TEXT,
+    tier        TEXT,
+    position    INTEGER NOT NULL
+  );
+  CREATE INDEX idx_tier_items_list ON tier_items (list_ref, position);
+  CREATE UNIQUE INDEX idx_tier_items_product ON tier_items (list_ref, product_ref) WHERE product_ref IS NOT NULL;
+  CREATE INDEX idx_tier_items_ref ON tier_items (product_ref);
   `
 ];

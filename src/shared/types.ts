@@ -1,3 +1,5 @@
+import type { DateField } from './dateRange';
+
 /** サイト横断の共通モデル。DMM以外を足す場合もこの型に正規化する。 */
 
 export type SiteId = 'dmm' | 'dlsite';
@@ -338,6 +340,13 @@ export interface LibraryQuery {
   /** タグでの絞り込み。複数指定はAND（すべて持つ作品だけ） */
   tags?: string[];
   installedOnly?: boolean;
+  /**
+   * 日付の範囲指定。dateField の日付が dateFrom〜dateTo（'YYYY-MM-DD'。両端を含む。片方だけでもよい）の作品だけにする。
+   * その日付が無い作品は出ない。used は、期間中に一度でも起動・閲覧・再生の記録がある作品
+   */
+  dateField?: DateField;
+  dateFrom?: string;
+  dateTo?: string;
   /** 並べ替えの基準 */
   sortKey?: SortKey;
   /** 並べ替えの向き */

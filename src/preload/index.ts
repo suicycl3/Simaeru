@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DictionaryView, PurchaseStats, RaceData, RaceOptions, StatsFilter, UsageStats } from '@shared/purchaseStats';
 import type { ExportOptions } from '@shared/statsExport';
+import type { TierAddResult, TierBoard, TierImageFormat, TierLayout, TierListSummary, TierUpload } from '@shared/tierList';
 import type { PlayKind, PlayTimeSummary } from '@shared/playTime';
 import type { DictionaryEdit, TagRuleOverrides } from '@shared/tagRules';
 import type {
@@ -241,6 +242,25 @@ const api = {
   },
 
   /** プレイリスト（自分で作る一覧） */
+  tiers: {
+    list: (): Promise<TierListSummary[]> => ipcRenderer.invoke('tiers:list'),
+    get: (id: number): Promise<TierBoard | null> => ipcRenderer.invoke('tiers:get', id),
+    create: (name: string): Promise<TierBoard> => ipcRenderer.invoke('tiers:create', name),
+    duplicate: (id: number): Promise<TierBoard | null> => ipcRenderer.invoke('tiers:duplicate', id),
+    rename: (id: number, name: string): Promise<void> => ipcRenderer.invoke('tiers:rename', id, name),
+    remove: (id: number): Promise<void> => ipcRenderer.invoke('tiers:delete', id),
+    /** 未分類に足す */
+    add: (id: number, productRefs: number[]): Promise<TierAddResult> => ipcRenderer.invoke('tiers:add', id, productRefs),
+    /** 自分の画像を未分類に足す（PNG・JPEG・WebP・GIF） */
+    addImages: (id: number, files: TierUpload[]): Promise<TierAddResult> => ipcRenderer.invoke('tiers:addImages', id, files),
+    /** 文字だけの項目を未分類に足す */
+    addText: (id: number, text: string): Promise<TierAddResult> => ipcRenderer.invoke('tiers:addText', id, text),
+    save: (id: number, layout: TierLayout): Promise<void> => ipcRenderer.invoke('tiers:save', id, layout),
+    /** 画像に書き出すための画像（項目の id ごとの data: URL） */
+    covers: (id: number): Promise<Record<number, string>> => ipcRenderer.invoke('tiers:covers', id),
+    exportImage: (image: Uint8Array, defaultName: string, format: TierImageFormat): Promise<string | null> =>
+      ipcRenderer.invoke('tiers:exportImage', image, defaultName, format)
+  },
   playlists: {
     list: (): Promise<Playlist[]> => ipcRenderer.invoke('playlists:list'),
     /** 作る（同じ名前があればそれを使う）。作品を渡すとそのまま入れる */

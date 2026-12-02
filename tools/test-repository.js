@@ -226,6 +226,53 @@ app.whenReady().then(async () => {
     assert.deepEqual(laneTargets(undefined).sort(), ['lane-dlsite', 'lane-dmm', 'lane-fanza'], '取り先を渡さなければ全部から');
     db.prepare("UPDATE products SET meta_fetched_at = 1 WHERE product_id LIKE 'lane-%'").run();
     console.log('PASS meta lanes: 裏の取得の取り先を FANZA・DMM・DLsite に分けて選ぶ');
+    // 日付の範囲指定: 両端の日を含む。片方だけでもよい。日付の無い作品と、入力途中の値
+    const dated = (extra) => keys({ search: 'Alpha', sortKey: 'title', sortDir: 'asc', ...extra });
+    assert.deepEqual(dated({ dateField: 'purchased', dateFrom: '2026-01-01', dateTo: '2026-01-01' }), ['a']);
+    assert.deepEqual(dated({ dateField: 'purchased', dateFrom: '2026-01-02' }), ['b']);
+    assert.deepEqual(dated({ dateField: 'purchased', dateTo: '2026-02-01' }), ['a', 'b']);
+    assert.deepEqual(keys({ dateField: 'purchased', dateTo: '2030-01-01', sortKey: 'title', sortDir: 'asc' }), ['a', 'b'], '日付の無い作品は出ない');
+    assert.deepEqual(dated({ dateField: 'purchased', dateFrom: '0002-01-01' }), ['a', 'b'], '年の入力途中では絞らない');
+    assert.deepEqual(dated({ dateField: 'released', dateFrom: '2000-01-01' }), []);
+    const pid = (key) => repo.queryLibrary({}).items.find((p) => p.productId === key)?.id ?? ids[key];
+    const at = (day, hour) => new Date(2025, 4, day, hour).getTime();
+    db.prepare('UPDATE products SET viewed_at = ? WHERE id = ?').run(at(10, 23), pid('a'));
+    db.prepare('INSERT INTO play_sessions (product_ref, started_at, ended_at) VALUES (?, ?, ?)').run(pid('b'), at(2, 23), at(3, 1));
+    db.prepare('UPDATE products SET viewed_at = ? WHERE id = ?').run(at(20, 12), pid('b'));
+    const used = (dateFrom, dateTo) => dated({ dateField: 'used', dateFrom, dateTo });
+    assert.deepEqual(used('2025-05-10', '2025-05-10'), ['a'], '終了日の夜まで含む');
+    assert.deepEqual(used('2025-05-03', '2025-05-03'), ['b'], '日をまたいだ利用時間の記録');
+    assert.deepEqual(used('2025-05-04', '2025-05-09'), []);
+    assert.deepEqual(used('2025-05-01', undefined), ['a', 'b']);
+    repo.addLocalFile({ productRef: pid('b'), path: 'C:/dl/dated.zip', sizeBytes: 1, kind: 'archive', source: 'download' });
+    db.prepare('UPDATE local_files SET added_at = ? WHERE path = ?').run(at(15, 0), 'C:/dl/dated.zip');
+    assert.deepEqual(dated({ dateField: 'downloaded', dateFrom: '2025-05-15', dateTo: '2025-05-15' }), ['b']);
+    assert.deepEqual(dated({ dateField: 'downloaded', dateTo: '2025-05-14' }), []);
+    console.log('PASS date range: 購入日・利用日・発売日・ダウンロード日の範囲指定');
+
+    // ティア表: 作品を足す（重複・無い作品は入れない）、自分の画像・文字、並びの保存、無い段は未分類へ、外す、複製、削除の連鎖
+    const tier = repo.tiers.create('表');
+    assert.deepEqual(tier.tiers.map((r) => r.label), ['S', 'A', 'B', 'C', 'D']);
+    assert.deepEqual(repo.tiers.add(tier.id, [pid('a'), pid('b'), pid('a'), 999999]), { added: 2, overflow: 0 });
+    assert.deepEqual(repo.tiers.add(tier.id, [pid('a')]), { added: 0, overflow: 0 }, '同じ作品は二重に入らない');
+    assert.deepEqual(repo.tiers.addCustom(tier.id, [{ imageFile: 'tier-x.png', label: '絵' }, { imageFile: null, label: '文字' }]), { added: 2, overflow: 0 });
+    const byTitle = Object.fromEntries(repo.tiers.get(tier.id).items.map((i) => [i.title, i]));
+    assert.deepEqual([byTitle['絵'].kind, byTitle['絵'].coverPath, byTitle['文字'].kind, byTitle['Alpha One'].kind], ['image', 'tier-x.png', 'text', 'work']);
+    const itemId = (title) => byTitle[title].id;
+    repo.tiers.save(tier.id, {
+      tiers: tier.tiers,
+      items: [{ id: itemId('文字'), tier: 's' }, { id: itemId('Alpha Two'), tier: 's' }, { id: itemId('Alpha One'), tier: 'zzz' }, { id: 999999, tier: 's' }]
+    });
+    assert.deepEqual(repo.tiers.get(tier.id).items.map((i) => [i.title, i.tier]), [['文字', 's'], ['Alpha Two', 's'], ['Alpha One', null]], '渡さなかった画像は外れる');
+    assert.deepEqual([...repo.tiers.usedImageFiles()], [], '外した画像は使われていない');
+    const copy = repo.tiers.duplicate(tier.id, '表のコピー');
+    assert.deepEqual(copy.items.map((i) => [i.title, i.tier]), [['文字', 's'], ['Alpha Two', 's'], ['Alpha One', null]]);
+    assert.equal(repo.tiers.list().length, 2);
+    repo.tiers.remove(tier.id);
+    repo.tiers.remove(copy.id);
+    assert.equal(db.prepare('SELECT count(*) AS c FROM tier_items').get().c, 0);
+    console.log('PASS tier lists: 作品・画像・文字の追加、並びの保存、複製、削除の連鎖');
+
     // シャッフル: 同じ種なら同じ並び（ページを分けても重複・抜けが無い）。種を変えると並びが変わる
     for (let n = 0; n < 40; n++) repo.upsertProduct({ siteId: 'dmm', floorId: 'doujin', productId: `s${n}`, title: `Shuffle ${n}`, maker: 'Maker S', purchasedAt: '2025-01-01', tags: [] });
     const shuffled = (seed, extra = {}) => keys({ search: 'Shuffle', sortKey: 'shuffle', shuffleSeed: seed, ...extra });

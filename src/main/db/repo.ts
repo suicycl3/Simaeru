@@ -1,6 +1,7 @@
 import { LibraryQueryStore } from './libraryQueries';
 import { LocalFileStore } from './localFileStore';
 import { PlaylistStore } from './playlistStore';
+import { TierStore } from './tierStore';
 import { PatchLinkStore } from './patchLinkStore';
 import { PlayStore } from './playStore';
 import { parseJson, categoryOfFloor, workTypeOf, mergeCreators, safeArray, safeCreators, INSTALLED, BROKEN, HAVE, NEEDS_INSTALL, LINKABLE } from './productRows';
@@ -205,6 +206,8 @@ export class Repo {
   private readonly playlistStore: PlaylistStore;
   /** 追加パッチと、それを当てる本体 */
   readonly patchLinks: PatchLinkStore;
+  /** ティア表 */
+  readonly tiers: TierStore;
   /** ゲームのプレイ時間 */
   readonly play: PlayStore;
 
@@ -214,6 +217,7 @@ export class Repo {
     this.settingsHistory = new SettingsHistoryStore(db);
     this.playlistStore = new PlaylistStore(db);
     this.patchLinks = new PatchLinkStore(db);
+    this.tiers = new TierStore(db);
     this.play = new PlayStore(db);
   }
 

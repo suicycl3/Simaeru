@@ -19,7 +19,7 @@
 
 ## データベース
 
-- 版は `PRAGMA user_version`。現在 **31**。移行は `src/main/db/schema.ts` の `MIGRATIONS` を順に適用する前方移行だけです。
+- 版は `PRAGMA user_version`。現在 **37**。移行は `src/main/db/schema.ts` の `MIGRATIONS` を順に適用する前方移行だけです。
 - 外部キーは有効（`PRAGMA foreign_keys = ON`）。
 - 真偽値は `INTEGER`（0 / 1）、配列・構造は JSON の `TEXT` です。
 
@@ -141,6 +141,28 @@
 - 主キー: `(playlist_ref, product_ref)`（同じ作品は二重に入らない）
 - 索引: `(playlist_ref, position)`・`product_ref`
 - 一覧の絞り込みは `LibraryQuery.playlistId`、並べ替えの `playlist` はそのプレイリストの `position` 順です。
+
+### tier_lists / tier_items — ティア表
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PK | |
+| `name` | TEXT NOT NULL | 名前 |
+| `tiers` | TEXT NOT NULL | 段の定義の JSON（`id`・`label`・`color`、並び順） |
+| `created_at` / `updated_at` | INTEGER NOT NULL | 作った時刻 / 変えた時刻 |
+
+| 列（`tier_items`） | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PK | 項目 |
+| `list_ref` | INTEGER → tier_lists | 表（削除で一緒に消える） |
+| `product_ref` | INTEGER → products | 作品（作品の削除で一緒に消える）。自分の画像・文字なら NULL |
+| `image_file` | TEXT | 自分で足した画像のファイル名（`covers` に `tier-<sha1>.<拡張子>` で置く） |
+| `label` | TEXT | 自分の画像・文字の項目の名前 |
+| `tier` | TEXT | 段の id。NULL は未分類 |
+| `position` | INTEGER NOT NULL | 並び |
+
+- 索引: `(list_ref, position)`・`product_ref`。`(list_ref, product_ref)` は作品のときだけ一意（同じ作品は二重に入らない）
+- どの表も使わなくなった `tier-*` の画像は、保存・削除のあとに消します。
 
 ### jobs — 後処理
 
