@@ -395,7 +395,8 @@ app.whenReady().then(async () => {
     await js(`(${generalButton('Re-fetch')}).click()`);
     await until(`/Re-fetching [\\d,]+ works/.test(document.querySelector('.settings [role=status]')?.textContent ?? '')`);
     await js(`Array.from(document.querySelectorAll('.settingsNav__item')).find(b => b.firstChild?.textContent === 'Tools').click()`);
-    await until(`document.querySelectorAll('.tool').length === 3`);
+    // 7-Zip・ffmpeg・NeeView・innounp
+    await until(`document.querySelectorAll('.tool').length === 4`);
     await js(`Array.from(document.querySelectorAll('.settingsNav__item')).find(b => b.textContent === 'About').click()`);
     await until(`document.querySelector('.settings')?.textContent.includes('C:/fixture')`);
     // 新しい版の確認（押したときだけ）。新しい版があればリリースのページを開ける
