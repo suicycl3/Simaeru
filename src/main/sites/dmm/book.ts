@@ -152,6 +152,26 @@ export async function probeBookComLogin(): Promise<AuthResult> {
 }
 
 export const BOOK_COM_LIBRARY = 'https://book.dmm.com/library/';
+
+/**
+ * 本のビューアをアプリ内の窓で開く前に、その店（book.dmm.co.jp / book.dmm.com）のセッションを確かめる。
+ * セッション Cookie は 2 時間で切れ、期限内でも無効なものが残っていると、窓で開いても自動ログインが走らず
+ * 「ログインしていない」扱いになる。本棚 API を 1 回読むと、切れていれば fetchJson が捨てて起こし直す。
+ * 確かめられなくても窓は開く（そこでログインできる）
+ */
+export async function prepareBookViewer(url: string): Promise<void> {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return;
+  }
+  if (host !== 'book.dmm.co.jp' && host !== 'book.dmm.com') return;
+  const shop = host === 'book.dmm.co.jp' ? 'all' : 'general';
+  await fetchJson<unknown>(`https://${host}/ajax/bff/library/facets/?shop_name=${shop}&show_expired=0`, {
+    referer: host === 'book.dmm.co.jp' ? SHELF_PAGE : BOOK_COM_LIBRARY
+  }).catch(() => undefined);
+}
 /** dmm.com のログイン画面。ログインしたら本棚へ戻る */
 export const BOOK_COM_LOGIN_URL = `https://accounts.dmm.com/service/login/password/=/path=${encodeURIComponent(BOOK_COM_LIBRARY)}`;
 

@@ -452,7 +452,11 @@ export default function DetailPanel({
                 </span>
                 <span className="volume__actions">
                   {v.streamingUrl && (
-                    <button className="btn btn--xs" onClick={() => open(v.streamingUrl)}>
+                    <button
+                      className="btn btn--xs"
+                      title={t('ログインしたまま、アプリ内の窓で開きます')}
+                      onClick={() => void window.api.browser.open(product.id, v.streamingUrl!)}
+                    >
                       {t('読む')}
                     </button>
                   )}

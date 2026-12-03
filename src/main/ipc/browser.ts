@@ -2,6 +2,7 @@ import { t } from '@shared/i18n';
 import { ipcMain,shell } from 'electron';
 import { DLSITE_PARTITION } from '../sites/dlsite/client';
 import { DMM_PARTITION } from '../sites/dmm/client';
+import { prepareBookViewer } from '../sites/dmm/book';
 import { videoPartUrl } from '../sites/dmm/video';
 import { openExternalWeb,openSiteBrowser } from '../viewer/siteBrowser';
 import type { IpcServices } from './services';
@@ -22,7 +23,9 @@ export function registerBrowserIpc({ repo, send }: Pick<IpcServices, "repo" | "s
   ipcMain.handle('browser:open', async (_e, productRef: number, url: string, external?: boolean) => {
     const product = repo.getProduct(productRef);
     if (!product) throw new Error(t('作品が見つかりません'));
-    const link = product.links.find((l) => l.url === url);
+    // 電子書籍は巻ごとの「読む」も、その作品の導線として受ける
+    const volume = product.volumes?.owned.find((v) => v.streamingUrl === url);
+    const link = product.links.find((l) => l.url === url) ?? (volume ? { label: '読む', url, kind: 'stream' as const } : undefined);
     if (!link && product.detailUrl !== url) throw new Error(t('この作品の導線ではありません'));
     if (link?.kind === 'stream' && repo.markViewed(productRef)) send('library:changed', { productRef });
     const videoStream = product.floorId === 'video' && link?.kind === 'stream';
@@ -32,6 +35,8 @@ export function registerBrowserIpc({ repo, send }: Pick<IpcServices, "repo" | "s
       await openExternalWeb(target);
       return { inApp: false, reason: null };
     }
+    // 本のビューアは、窓で開く前にセッションを起こしておく（切れた Cookie が残っていると窓の中では自動ログインが走らない）
+    if (product.siteId === 'dmm' && product.floorId === 'book') await prepareBookViewer(target);
     openSiteBrowser(target, { partition: product.siteId === 'dlsite' ? DLSITE_PARTITION : DMM_PARTITION, title: product.title });
     return { inApp: true, reason: null };
   });
