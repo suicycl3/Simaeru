@@ -1896,6 +1896,18 @@ button.cardtag:hover {
   color: var(--text-dim);
   font-size: 11px;
 }
+.menu__sep {
+  border-top: 1px solid var(--line);
+  margin: 4px 2px;
+}
+/* 共有ボタンの行き先の一覧 */
+.share .menu {
+  min-width: 240px;
+}
+.share .share__menu--left {
+  left: 0;
+  right: auto;
+}
 
 /* 選んでダウンロード */
 .selectbar {

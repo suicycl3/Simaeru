@@ -243,6 +243,17 @@ test('統計: 期間・サイトの絞り込みと利用者の上書き', () => 
   assert.deepEqual(st.includedTags.map((t) => [t.label, t.kind]), [['CGがいい', 'review']]);
 });
 
+test('統計: 期間は日単位（両端の日を含む）。月だけの指定はその月の初日〜末日。読めない日付は指定なし', () => {
+  assert.equal(s.buildPurchaseStats(rows, { from: '2024-01-20', to: '2024-03-02' }).total, 2, '2024-01-20 と 2024-03-02 の両方を含む');
+  assert.equal(s.buildPurchaseStats(rows, { from: '2024-01-21', to: '2024-03-01' }).total, 0);
+  assert.equal(s.buildPurchaseStats(rows, { from: '2024-01', to: '2024-01' }).total, 2, '1 月 5 日と 20 日');
+  assert.deepEqual(s.statsDays({ from: '2024-02', to: '2024-02' }), { from: '2024-02-01', to: '2024-02-29' }, 'うるう年の 2 月');
+  assert.deepEqual(s.statsDays({ from: '0002-01-01', to: '2024-02-30' }), { from: null, to: null });
+  const race = s.buildRaceData(rows, { dimension: 'tag', mode: 'monthly', topN: 5, from: '2024-01-25', to: '2024-03-02' });
+  assert.deepEqual(race.months, ['2024-01', '2024-02', '2024-03']);
+  assert.deepEqual(race.monthTotals, [0, 0, 1], '期間の外の日（1 月 20 日）は数えない');
+});
+
 test('統計と辞典の一覧は、編集した辞典に従う', () => {
   // 巨乳とラブラブ・あまあまを 1 つにまとめる（あり得ない寄せ方だが、辞典どおりに数えることを見る）
   const overrides = { exclude: [], include: [], groups: { 'まとめ': ['巨乳', '巨乳/爆乳', 'ラブラブ・あまあま'] } };

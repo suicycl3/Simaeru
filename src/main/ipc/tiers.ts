@@ -1,15 +1,13 @@
-import { app, dialog, ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '@shared/i18n';
 import {
-  IMAGE_FORMATS,
   MAX_TIER_TEXT,
   MAX_TIER_UPLOAD_BYTES,
   sniffImage,
   type TierAddResult,
-  type TierImageFormat,
   type TierLayout,
   type TierUpload
 } from '@shared/tierList';
@@ -20,7 +18,7 @@ const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpe
 const PREFIX = 'tier-';
 
 /** ティア表の窓口（作る・消す・項目を足す・並びを保存する・画像に書き出す） */
-export function registerTiersIpc({ repo, getWindow }: Pick<IpcServices, 'repo' | 'getWindow'>) {
+export function registerTiersIpc({ repo }: Pick<IpcServices, 'repo'>) {
   const coversDir = (): string => path.join(app.getPath('userData'), 'covers');
   const nameOf = (value: unknown): string => {
     const trimmed = String(value ?? '').trim();
@@ -108,22 +106,5 @@ export function registerTiersIpc({ repo, getWindow }: Pick<IpcServices, 'repo' |
       }
     }
     return out;
-  });
-
-  /** 保存先を選ばせて、画像（PNG・JPEG・WebP）を書く。取り消したら null */
-  ipcMain.handle('tiers:exportImage', async (_e, image: Uint8Array, defaultName: string, format: TierImageFormat = 'png'): Promise<string | null> => {
-    if (!(image instanceof Uint8Array) || image.length === 0) throw new Error('bad image');
-    const kind = IMAGE_FORMATS[format];
-    if (!kind) throw new Error('bad format');
-    const safeName = String(defaultName || 'tier').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
-    const options = {
-      defaultPath: path.join(app.getPath('downloads'), `${safeName}.${kind.ext}`),
-      filters: [{ name: kind.label, extensions: format === 'jpg' ? ['jpg', 'jpeg'] : [kind.ext] }]
-    };
-    const win = getWindow();
-    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-    if (result.canceled || !result.filePath) return null;
-    await fs.promises.writeFile(result.filePath, image);
-    return result.filePath;
   });
 }

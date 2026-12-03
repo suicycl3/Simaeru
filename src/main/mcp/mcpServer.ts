@@ -5,7 +5,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { CATEGORY_LABELS, WORK_TYPE_LABELS, type Category, type LibraryQuery, type McpStatus, type Product, type SortKey, type WorkType } from '@shared/types';
-import { buildPurchaseStats, type StatsFilter } from '@shared/purchaseStats';
+import { buildPurchaseStats, buildUsageStats, type StatsFilter } from '@shared/purchaseStats';
+import { formatPlayTime, PLAY_KINDS } from '@shared/playTime';
+import { parseDay, type DateField } from '@shared/dateRange';
+import { MAX_TIERS, MAX_TIER_LABEL, TIER_COLORS, defaultTiers, moveItem, type TierBoard, type TierRow } from '@shared/tierList';
 import { dictionaryOf, isAttributeTag, parseTagOverrides, type TagRuleOverrides } from '@shared/tagRules';
 import { APP_NAME } from '@shared/appInfo';
 import type { Repo } from '../db/repo';
@@ -232,6 +235,7 @@ function readJson(req: http.IncomingMessage): Promise<unknown> {
 const CATEGORIES = ['game', 'doujin', 'book', 'video', 'other'] as const;
 const WORK_TYPES = ['manga', 'cg', 'voice', 'video', 'game', 'novel', 'music', 'tool', 'other'] as const;
 const SORTS = ['purchased', 'released', 'title', 'maker', 'used', 'downloaded'] as const;
+const DATE_FIELDS = ['purchased', 'used', 'released', 'downloaded'] as const;
 
 /** 結果を AI に返す形（JSON の文字列） */
 /** その日の日付（この PC の時刻で 'YYYY-MM-DD'） */
@@ -239,8 +243,7 @@ const localDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * 統計の期間。'YYYY-MM'（月単位）と 'YYYY-MM-DD'（日単位）を受ける。days は今日を含む直近の日数。
- * 統計は月単位で絞るので、日単位のときは購入日で先に絞っておく
+ * 統計の期間。'YYYY-MM'（月単位）と 'YYYY-MM-DD'（日単位）を受ける。days は今日を含む直近の日数（from / to より優先）
  */
 export function statsPeriod(a: { from?: string; to?: string; days?: number }, now = new Date()): { from: string | null; to: string | null; daily: boolean } {
   let from = a.from ?? null;
@@ -252,6 +255,41 @@ export function statsPeriod(a: { from?: string; to?: string; days?: number }, no
     to = localDate(now);
   }
   return { from, to, daily: (from?.length ?? 0) === 10 || (to?.length ?? 0) === 10 };
+}
+
+/** 検索の日付の範囲（search_works の dateField・dateFrom・dateTo・days） */
+export function searchDates(
+  a: { dateField?: DateField; dateFrom?: string; dateTo?: string; days?: number },
+  now = new Date()
+): Pick<LibraryQuery, 'dateField' | 'dateFrom' | 'dateTo'> {
+  const period = a.days ? statsPeriod({ days: a.days }, now) : { from: a.dateFrom ?? null, to: a.dateTo ?? null };
+  const from = parseDay(period.from);
+  const to = parseDay(period.to);
+  if (!from && !to) return {};
+  return { dateField: a.dateField ?? 'purchased', dateFrom: from ?? undefined, dateTo: to ?? undefined };
+}
+
+/** 段の名前から段を作る（色は順に割り当てる）。空なら S〜D */
+export function tierRowsOf(labels: string[] | undefined): TierRow[] {
+  const names = (labels ?? []).map((l) => l.trim().slice(0, MAX_TIER_LABEL)).filter(Boolean).slice(0, MAX_TIERS);
+  if (names.length === 0) return defaultTiers();
+  return names.map((label, i) => ({ id: `t${i}`, label, color: TIER_COLORS[i % TIER_COLORS.length] }));
+}
+
+/** ティア表を AI 向けの形にする（段ごとに、上から順の項目） */
+function tierView(board: TierBoard): Record<string, unknown> {
+  const item = (i: TierBoard['items'][number]): Record<string, unknown> => ({
+    itemId: i.id,
+    kind: i.kind,
+    ...(i.productRef !== null ? { workId: i.productRef } : {}),
+    title: i.title
+  });
+  return {
+    id: board.id,
+    name: board.name,
+    tiers: board.tiers.map((row) => ({ label: row.label, items: board.items.filter((i) => i.tier === row.id).map(item) })),
+    unranked: board.items.filter((i) => i.tier === null || !board.tiers.some((row) => row.id === i.tier)).map(item)
+  };
 }
 
 const json = (value: unknown): { content: Array<{ type: 'text'; text: string }> } => ({
@@ -302,6 +340,14 @@ export function createMcpServer(deps: McpDeps): McpServer {
   };
   const workRef = z.union([z.number().int(), z.string()]).describe('Work id (number from search results) or store product id such as "RJ01234567" or "d_123456"');
   const notify = (productRef: number | null): void => deps.send('library:changed', { productRef });
+  const tierListRef = z.union([z.number().int(), z.string()]).describe('Tier list id, or its name');
+  /** ティア表を id か名前で探す */
+  const findTierList = (ref: number | string): TierBoard | null => {
+    const id = typeof ref === 'number' ? ref : repo.tiers.list().find((l) => l.name === ref)?.id;
+    return id === undefined ? null : repo.tiers.get(id);
+  };
+  /** 画面のティア表に読み直させる */
+  const tiersChanged = (id: number): void => deps.send('tiers:changed', { id });
 
   // ── 読み取り ──
   server.registerTool(
@@ -310,6 +356,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
       title: 'Search the library',
       description:
         'Search purchased works in the Simaeru library. All filters are optional and combined with AND (makers and workTypes are OR within themselves). ' +
+        'Narrow by a date range with dateField and dateFrom / dateTo or days (for example works used in the last 7 days). ' +
         'Returns a page of works with id, title, brand/circle, voice actors, tags and flags (favorite, used, downloaded).',
       inputSchema: {
         query: z.string().optional().describe('Text to look for in titles and brand names'),
@@ -323,6 +370,13 @@ export function createMcpServer(deps: McpDeps): McpServer {
         usedOnly: z.boolean().optional(),
         downloaded: z.boolean().optional().describe('true: only works with local files, false: only works without'),
         playlistId: z.number().int().optional(),
+        dateField: z
+          .enum(DATE_FIELDS)
+          .optional()
+          .describe('Which date dateFrom / dateTo look at: purchased, used (launched, viewed or played on that day), released, downloaded. Default purchased'),
+        dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, inclusive (local time of this PC)'),
+        dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, inclusive'),
+        days: z.number().int().min(1).max(3660).optional().describe('The last N days including today for dateField. Overrides dateFrom / dateTo'),
         sort: z.enum(SORTS).optional().describe('Default: purchased'),
         order: z.enum(['asc', 'desc']).optional().describe('Default: desc'),
         limit: z.number().int().min(1).max(100).optional().describe('Default 20'),
@@ -343,6 +397,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         usedOnly: a.usedOnly,
         localState: a.downloaded === undefined ? undefined : a.downloaded ? 'have' : 'none',
         playlistId: a.playlistId ?? null,
+        ...searchDates(a),
         sortKey: (a.sort ?? 'purchased') as SortKey,
         sortDir: a.order ?? 'desc',
         limit: a.limit ?? 20,
@@ -459,16 +514,8 @@ export function createMcpServer(deps: McpDeps): McpServer {
     },
     async (a) => {
       const period = statsPeriod(a);
-      const filter: StatsFilter = { from: period.from?.slice(0, 7) ?? null, to: period.to?.slice(0, 7) ?? null, siteIds: a.site ? [a.site] : [] };
-      let rows = repo.statsRows();
-      if (period.daily) {
-        const day = (r: { purchasedAt: string | null }): string | null => r.purchasedAt?.slice(0, 10) ?? null;
-        rows = rows.filter((r) => {
-          const d = day(r);
-          return !!d && (!period.from || d >= period.from) && (!period.to || d <= period.to);
-        });
-      }
-      const s = buildPurchaseStats(rows, filter, rules);
+      const filter: StatsFilter = { from: period.from, to: period.to, siteIds: a.site ? [a.site] : [] };
+      const s = buildPurchaseStats(repo.statsRows(), filter, rules);
       const top = a.top ?? 20;
       return json({
         period: { from: period.from, to: period.to },
@@ -488,6 +535,73 @@ export function createMcpServer(deps: McpDeps): McpServer {
         authors: s.authors.slice(0, top).map((r) => ({ name: r.label, count: r.count })),
         coverage: s.coverage
       });
+    }
+  );
+
+  server.registerTool(
+    'usage_stats',
+    {
+      title: 'Usage statistics',
+      description:
+        'How long works were used: game play time (launched from Simaeru) and time spent in the built-in viewer and players. ' +
+        'Totals by kind, monthly time, and the works, tags, brands, voice actors and authors used the longest. ' +
+        'Narrow the period with from / to (a month or a day) or days (the last N days including today). Times are in minutes.',
+      inputSchema: {
+        from: z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/).optional().describe('YYYY-MM or YYYY-MM-DD, inclusive'),
+        to: z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/).optional().describe('YYYY-MM or YYYY-MM-DD, inclusive'),
+        days: z.number().int().min(1).max(3660).optional().describe('The last N days including today. Overrides from / to'),
+        site: z.enum(['dmm', 'dlsite']).optional(),
+        top: z.number().int().min(1).max(30).optional().describe('How many entries of each ranking. Default 10')
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false }
+    },
+    async (a) => {
+      const period = statsPeriod(a);
+      const s = buildUsageStats(repo.statsRows(), repo.play.allSessions(), { from: period.from, to: period.to, siteIds: a.site ? [a.site] : [] }, rules);
+      const top = a.top ?? 10;
+      const minutes = (ms: number): number => Math.round(ms / 60000);
+      const ranked = (items: Array<{ label: string; count: number }>): Array<{ name: string; minutes: number; text: string }> =>
+        items.slice(0, top).map((r) => ({ name: r.label, minutes: minutes(r.count), text: formatPlayTime(r.count) }));
+      return json({
+        period: { from: period.from, to: period.to },
+        totalMinutes: minutes(s.totalMs),
+        total: formatPlayTime(s.totalMs),
+        sessions: s.sessions,
+        works: s.works,
+        byKind: Object.fromEntries(PLAY_KINDS.map((k) => [k, minutes(s.byKind[k])])),
+        monthly: s.monthly.map((m) => ({ month: m.month, minutes: minutes(m.ms) })),
+        topWorks: s.topWorks.slice(0, top).map((w) => ({ id: w.id, productId: w.productId, title: w.label, minutes: minutes(w.count), text: formatPlayTime(w.count) })),
+        byWorkType: ranked(s.byWorkType),
+        tags: ranked(s.tags),
+        brands: ranked(s.makers),
+        voiceActors: ranked(s.voices),
+        authors: ranked(s.authors)
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_tier_lists',
+    {
+      title: 'List tier lists',
+      description: 'Tier lists the user made (works, images and text ranked into tiers such as S, A, B), with the number of items.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false }
+    },
+    async () => json(repo.tiers.list().map((l) => ({ id: l.id, name: l.name, count: l.count })))
+  );
+
+  server.registerTool(
+    'get_tier_list',
+    {
+      title: 'Get a tier list',
+      description: 'The tiers of a tier list from top to bottom with their items in order, and the items not placed yet (unranked). Work items carry workId.',
+      inputSchema: { tierList: tierListRef },
+      annotations: { readOnlyHint: true, openWorldHint: false }
+    },
+    async ({ tierList }) => {
+      const board = findTierList(tierList);
+      return board ? json(tierView(board)) : fail(`tier list not found: ${tierList}`);
     }
   );
 
@@ -575,6 +689,72 @@ export function createMcpServer(deps: McpDeps): McpServer {
       const added = repo.addToPlaylist(playlist.id, found.filter((p): p is Product => !!p).map((p) => p.id));
       deps.send('playlists:changed', { playlists: repo.listPlaylists() });
       return json({ playlist: { id: playlist.id, name: playlist.name }, added, notFound: missing });
+    }
+  );
+
+  server.registerTool(
+    'create_tier_list',
+    {
+      title: 'Create a tier list',
+      description:
+        'Create a new tier list. tiers are the tier names from top to bottom (default S, A, B, C, D). ' +
+        'Works given in works are added unranked; place them with rank_works.',
+      inputSchema: {
+        name: z.string().min(1).max(100),
+        tiers: z.array(z.string().min(1).max(MAX_TIER_LABEL)).max(MAX_TIERS).optional(),
+        works: z.array(workRef).max(500).optional()
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+    },
+    async (a) => {
+      const board = repo.tiers.create(a.name.trim().slice(0, 100), tierRowsOf(a.tiers));
+      const found = (a.works ?? []).map((w) => findWork(w));
+      const missing = (a.works ?? []).filter((_, i) => !found[i]);
+      const ids = found.filter((p): p is Product => !!p).map((p) => p.id);
+      if (ids.length) repo.tiers.add(board.id, ids);
+      tiersChanged(board.id);
+      return json({ ...tierView(repo.tiers.get(board.id) as TierBoard), notFound: missing });
+    }
+  );
+
+  server.registerTool(
+    'rank_works',
+    {
+      title: 'Place works in a tier',
+      description:
+        'Put works into a tier of a tier list (by the tier name, e.g. "S"), after the items already there. ' +
+        'Works not in the list yet are added. Omit tier to move them back to unranked.',
+      inputSchema: {
+        tierList: tierListRef,
+        tier: z.string().min(1).max(MAX_TIER_LABEL).optional().describe('Tier name as shown by get_tier_list'),
+        works: z.array(workRef).min(1).max(200)
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    },
+    async (a) => {
+      const board = findTierList(a.tierList);
+      if (!board) return fail(`tier list not found: ${a.tierList}`);
+      const row = a.tier === undefined ? null : board.tiers.find((r) => r.label === a.tier) ?? board.tiers.find((r) => r.label.toLowerCase() === a.tier!.toLowerCase());
+      if (a.tier !== undefined && !row) return fail(`tier not found: ${a.tier}. Tiers: ${board.tiers.map((r) => r.label).join(', ')}`);
+      const found = a.works.map((w) => findWork(w));
+      const missing = a.works.filter((_, i) => !found[i]);
+      const ids = [...new Set(found.filter((p): p is Product => !!p).map((p) => p.id))];
+      const added = ids.length ? repo.tiers.add(board.id, ids) : { added: 0, overflow: 0 };
+      let items = (repo.tiers.get(board.id) as TierBoard).items;
+      for (const ref of ids) {
+        const item = items.find((i) => i.productRef === ref);
+        if (item) items = moveItem(items, item.id, row?.id ?? null);
+      }
+      repo.tiers.save(board.id, { tiers: board.tiers, items: items.map(({ id, tier }) => ({ id, tier })) });
+      tiersChanged(board.id);
+      return json({
+        tier: row?.label ?? null,
+        placed: ids.filter((ref) => items.some((i) => i.productRef === ref)).length,
+        added: added.added,
+        ...(added.overflow ? { overflow: added.overflow } : {}),
+        notFound: missing,
+        list: tierView(repo.tiers.get(board.id) as TierBoard)
+      });
     }
   );
 

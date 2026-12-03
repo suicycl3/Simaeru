@@ -5,7 +5,10 @@ import { TAG_KIND_LABELS, type DictionaryEdit, type TagKind } from '@shared/tagR
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTimeline, drawRace, raceColumns, raceFrameAt, type RacePacing, type RaceStyle } from '../../lib/raceChart';
 import { formatTime } from '../../lib/format';
+import { parseDay } from '@shared/dateRange';
 import UsageStatsPanel from './UsageStatsPanel';
+import ShareMenu from '../ShareMenu';
+import { drawStatsImage, type StatsImageSpec } from '../../lib/statsImage';
 
 const DIMENSIONS: Array<{ value: RaceDimension; label: string }> = [
   { value: 'tag', label: 'タグ' },
@@ -46,6 +49,46 @@ const formatMonth = (month: string): string => {
   return t('{0}年{1}月', { 0: y, 1: Number(m) });
 };
 const num = (n: number): string => n.toLocaleString(locale());
+const formatDay = (day: string): string => {
+  const [y, m, d] = day.split('-').map(Number);
+  return t('{0}年{1}月{2}日', { 0: y, 1: m, 2: d });
+};
+
+type PeriodPreset = 'last7' | 'last30' | 'last90' | 'thisMonth' | 'lastMonth' | 'thisYear' | 'lastYear';
+const PERIOD_PRESETS = (): Array<{ value: PeriodPreset; label: string }> => [
+  { value: 'last7', label: t('直近 7 日') },
+  { value: 'last30', label: t('直近 30 日') },
+  { value: 'last90', label: t('直近 90 日') },
+  { value: 'thisMonth', label: t('今月') },
+  { value: 'lastMonth', label: t('先月') },
+  { value: 'thisYear', label: t('今年') },
+  { value: 'lastYear', label: t('去年') }
+];
+const ymd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** すばやく選ぶ期間（この PC の暦。今日を含む） */
+export function periodPreset(preset: PeriodPreset, now = new Date()): { from: string; to: string } | null {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const daysBack = (n: number): { from: string; to: string } => ({ from: ymd(new Date(y, m, now.getDate() - (n - 1))), to: ymd(now) });
+  switch (preset) {
+    case 'last7':
+      return daysBack(7);
+    case 'last30':
+      return daysBack(30);
+    case 'last90':
+      return daysBack(90);
+    case 'thisMonth':
+      return { from: ymd(new Date(y, m, 1)), to: ymd(now) };
+    case 'lastMonth':
+      return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
+    case 'thisYear':
+      return { from: `${y}-01-01`, to: ymd(now) };
+    case 'lastYear':
+      return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
+    default:
+      return null;
+  }
+}
 
 /**
  * 設定の「統計・書き出し」。購入履歴の統計を見て、件数の移り変わりを動画・GIF に書き出す。
@@ -65,7 +108,18 @@ export default function StatsSettings({
   const [page, setPage] = useState<'summary' | 'usage' | 'dictionary' | 'race'>('summary');
   /** タグの上書き・名寄せの辞典を変えたら集計し直す */
   const [rulesVersion, setRulesVersion] = useState(0);
-  const filter: StatsFilter = useMemo(() => ({ from: from || null, to: to || null, siteIds: sites }), [from, to, sites]);
+  // 日付を打っている途中（年が 4 桁そろっていないなど）は、その端を指定しないものとして集計する
+  const filter: StatsFilter = useMemo(() => ({ from: parseDay(from), to: parseDay(to), siteIds: sites }), [from, to, sites]);
+  const periodText = (first: string | null, last: string | null): string => {
+    const a = filter.from ? formatDay(filter.from) : first ? formatMonth(first) : '';
+    const b = filter.to ? formatDay(filter.to) : last ? formatMonth(last) : '';
+    return `${a}〜${b}`;
+  };
+  const siteText = sites.length === 0 ? '' : sites.map((s) => siteLabels[s] ?? s).join('・');
+  /** 共有（画像のコピー・保存）の結果 */
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const onShareResult = (text: string, error = false): void => setNotice({ text, error });
+  useEffect(() => setNotice(null), [page]);
 
   /** 裏の詳細の取得が進んだら、集計を取り直す（数秒まとめる） */
   const [metaVersion, setMetaVersion] = useState(0);
@@ -127,9 +181,27 @@ export default function StatsSettings({
         <>
       <div className="settings__row">
         <span className="settings__label">{t('期間')}</span>
-        <input className="input input--sm stats__month" type="month" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label={t('期間の始め')} />
+        <input className="input input--sm stats__month" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label={t('期間の始め')} />
         <span>〜</span>
-        <input className="input input--sm stats__month" type="month" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label={t('期間の終わり')} />
+        <input className="input input--sm stats__month" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label={t('期間の終わり')} />
+        <select
+          className="select select--xs"
+          value=""
+          aria-label={t('期間をすばやく選ぶ')}
+          onChange={(e) => {
+            const range = periodPreset(e.target.value as PeriodPreset);
+            if (!range) return;
+            setFrom(range.from);
+            setTo(range.to);
+          }}
+        >
+          <option value="">{t('すばやく選ぶ…')}</option>
+          {PERIOD_PRESETS().map((p) => (
+            <option key={p.value} value={p.value}>
+              {p.label}
+            </option>
+          ))}
+        </select>
         {(from || to) && (
           <button className="btn btn--xs btn--ghost" onClick={() => { setFrom(''); setTo(''); }}>
             {t('すべての期間')}
@@ -155,10 +227,25 @@ export default function StatsSettings({
         ))}
       </div>
 
-      {page === 'summary' && stats && (
-        <StatsSummary stats={stats} siteLabels={siteLabels} onTagRule={setTagRule} onClearExcluded={clearExcluded} />
+      {notice && (
+        <p className={notice.error ? 'error' : 'muted detail__note'} role="status">
+          {notice.text}
+        </p>
       )}
-      {page === 'usage' && <UsageStatsPanel filter={filter} siteLabels={siteLabels} />}
+      {page === 'summary' && stats && (
+        <StatsSummary
+          stats={stats}
+          siteLabels={siteLabels}
+          period={periodText(stats.firstMonth, stats.lastMonth)}
+          note={siteText}
+          onShareResult={onShareResult}
+          onTagRule={setTagRule}
+          onClearExcluded={clearExcluded}
+        />
+      )}
+      {page === 'usage' && (
+        <UsageStatsPanel filter={filter} siteLabels={siteLabels} period={periodText} note={siteText} onShareResult={onShareResult} />
+      )}
       {page === 'race' && (
         <>
           <div className="detail__heading">{t('件数の移り変わり（動画・GIF）')}</div>
@@ -171,14 +258,55 @@ export default function StatsSettings({
   );
 }
 
+/** 月ごとの購入数のサイトの色（画面のグラフと共有の画像で同じ） */
+const SITE_COLORS = ['#66c0f4', '#e3a35b', '#9bd36b', '#c78ae6'];
+
+/** 購入の統計を、共有の画像の形に詰める */
+function purchaseImageSpec(stats: PurchaseStats, siteLabels: Record<string, string>, period: string, note: string): StatsImageSpec {
+  const ranking = (items: RankItem[]): StatsImageSpec['lists'][number]['items'] =>
+    items.slice(0, 10).map((r) => ({ label: r.label, value: num(r.count), count: r.count }));
+  return {
+    title: t('購入の統計'),
+    period,
+    note,
+    cards: [
+      { value: num(stats.total), label: t('購入した作品') },
+      ...stats.bySite.slice(0, 4).map((s) => ({ value: num(s.count), label: siteLabels[s.siteId] ?? s.siteId }))
+    ],
+    chips: stats.byWorkType.map((w) => `${t(w.label)} ${num(w.count)}`),
+    chart: {
+      title: t('月ごとの購入数'),
+      months: stats.monthly.map((m) => m.month),
+      series: stats.bySite.map((s, k) => ({
+        label: siteLabels[s.siteId] ?? s.siteId,
+        color: SITE_COLORS[k % SITE_COLORS.length],
+        values: stats.monthly.map((m) => m.bySite[s.siteId] ?? 0)
+      }))
+    },
+    lists: [
+      { title: t('タグ'), items: ranking(stats.tags) },
+      { title: t('ブランド・サークル'), items: ranking(stats.makers) },
+      { title: t('声優'), items: ranking(stats.voices) },
+      { title: t('作者・イラスト・シナリオ'), items: ranking(stats.authors) }
+    ],
+    footer: new Date().toLocaleDateString(locale())
+  };
+}
+
 function StatsSummary({
   stats,
   siteLabels,
+  period,
+  note,
+  onShareResult,
   onTagRule,
   onClearExcluded
 }: {
   stats: PurchaseStats;
   siteLabels: Record<string, string>;
+  period: string;
+  note: string;
+  onShareResult: (message: string, error?: boolean) => void;
   onTagRule: (key: string, action: 'exclude' | 'include' | 'reset') => void;
   onClearExcluded: () => void;
 }): JSX.Element {
@@ -186,12 +314,22 @@ function StatsSummary({
   return (
     <>
       <CoverageNote stats={stats} />
-      <div className="detail__heading">{t('概要')}</div>
+      <div className="stats__head">
+        <div className="detail__heading">{t('概要')}</div>
+        <ShareMenu
+          className="btn btn--xs"
+          source={{
+            name: t('購入の統計'),
+            render: (format) => drawStatsImage(purchaseImageSpec(stats, siteLabels, period, note), format)
+          }}
+          onResult={onShareResult}
+        />
+      </div>
       <div className="stats__cards">
         <div className="stats__card">
           <div className="stats__value">{num(stats.total)}</div>
           <div className="muted">
-            {t('{0}〜{1} に購入', { 0: formatMonth(stats.firstMonth!), 1: formatMonth(stats.lastMonth!) })}
+            {t('{0} に購入', { 0: period })}
           </div>
         </div>
         {stats.bySite.map((s) => (
@@ -395,7 +533,7 @@ function RankList({
 function MonthlyChart({ stats, siteLabels }: { stats: PurchaseStats; siteLabels: Record<string, string> }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
   const siteIds = stats.bySite.map((s) => s.siteId);
-  const colors = ['#66c0f4', '#e3a35b', '#9bd36b', '#c78ae6'];
+  const colors = SITE_COLORS;
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');

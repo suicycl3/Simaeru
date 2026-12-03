@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DictionaryView, PurchaseStats, RaceData, RaceOptions, StatsFilter, UsageStats } from '@shared/purchaseStats';
 import type { ExportOptions } from '@shared/statsExport';
-import type { TierAddResult, TierBoard, TierImageFormat, TierLayout, TierListSummary, TierUpload } from '@shared/tierList';
+import type { TierAddResult, TierBoard, TierLayout, TierListSummary, TierUpload } from '@shared/tierList';
+import type { ImageFormat } from '@shared/share';
 import type { PlayKind, PlayTimeSummary } from '@shared/playTime';
 import type { DictionaryEdit, TagRuleOverrides } from '@shared/tagRules';
 import type {
@@ -257,9 +258,15 @@ const api = {
     addText: (id: number, text: string): Promise<TierAddResult> => ipcRenderer.invoke('tiers:addText', id, text),
     save: (id: number, layout: TierLayout): Promise<void> => ipcRenderer.invoke('tiers:save', id, layout),
     /** 画像に書き出すための画像（項目の id ごとの data: URL） */
-    covers: (id: number): Promise<Record<number, string>> => ipcRenderer.invoke('tiers:covers', id),
-    exportImage: (image: Uint8Array, defaultName: string, format: TierImageFormat): Promise<string | null> =>
-      ipcRenderer.invoke('tiers:exportImage', image, defaultName, format)
+    covers: (id: number): Promise<Record<number, string>> => ipcRenderer.invoke('tiers:covers', id)
+  },
+  /** 結果の画像を共有する（ティア表・統計） */
+  share: {
+    /** 保存先を選ばせて書く。取り消したら null */
+    saveImage: (image: Uint8Array, defaultName: string, format: ImageFormat): Promise<string | null> =>
+      ipcRenderer.invoke('share:saveImage', image, defaultName, format),
+    /** クリップボードに画像を置く（PNG・JPEG） */
+    copyImage: (image: Uint8Array): Promise<boolean> => ipcRenderer.invoke('share:copyImage', image)
   },
   playlists: {
     list: (): Promise<Playlist[]> => ipcRenderer.invoke('playlists:list'),
@@ -521,6 +528,8 @@ const api = {
     /** ゲームを遊び始めた・やめた */
     playChanged: (cb: (p: { productRef: number }) => void): (() => void) => subscribe('play:changed', cb),
     playlistsChanged: (cb: (p: { playlists: Playlist[] }) => void): (() => void) => subscribe('playlists:changed', cb),
+    /** MCP などでティア表が変わった */
+    tiersChanged: (cb: (p: { id: number }) => void): (() => void) => subscribe('tiers:changed', cb),
     /** 総集編の収録作品を読み取り直した・手で直した */
     compilationsChanged: (cb: (p: { count: number | null }) => void): (() => void) =>
       subscribe('library:compilationsChanged', cb)

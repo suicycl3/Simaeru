@@ -159,7 +159,8 @@ DMM GAMES PLAYER は URL スキーム（`dmmgameplayer://`）で起動を依頼�
 | ID/パスワード | `credentials:list`・`credentials:get`・`credentials:reveal`・`credentials:clear`（保存を含む） |
 | 一覧 | `library:query`・`library:facets`・`library:makers`・`library:tags`・`library:workTypes`・`library:product`・`library:detail`・`library:setFavorite`・`library:setUsed`・`library:autoUsed`・`library:setAutoUsed`・`library:markViewed`・`library:files`・`library:files2`・`library:removeFile`・`library:refreshLocal`・`library:trashFiles`・`library:trashPlan`・`library:trashMany`・`library:compilation`・`library:compilationGuess`・`library:setCompilationGuess`・`library:compilationCandidates`・`library:setCompilationOverride`・`library:refreshCatalog`・`library:openCompilationItem` |
 | プレイリスト | `playlists:list`・`playlists:create`・`playlists:rename`・`playlists:delete`・`playlists:add`・`playlists:remove`・`playlists:of` |
-| ティア表 | `tiers:list`・`tiers:get`・`tiers:create`・`tiers:duplicate`・`tiers:rename`・`tiers:delete`・`tiers:add`・`tiers:addImages`・`tiers:addText`・`tiers:save`・`tiers:covers`・`tiers:exportImage` |
+| ティア表 | `tiers:list`・`tiers:get`・`tiers:create`・`tiers:duplicate`・`tiers:rename`・`tiers:delete`・`tiers:add`・`tiers:addImages`・`tiers:addText`・`tiers:save`・`tiers:covers` |
+| 共有 | `share:saveImage`（保存先を選んで画像を書く）・`share:copyImage`（PNG をクリップボードへ） |
 | 統計・書き出し | `stats:summary`・`stats:race`・`stats:tagRules`・`stats:setTagRule`・`stats:clearExcluded`・`stats:dictionary`・`stats:editDictionary`・`stats:dismissSuggestion`・`stats:exportBegin`・`stats:exportFrame`・`stats:exportEnd`・`stats:exportCancel` |
 | 同期 | `sync:start`・`sync:cancel`・`sync:lastAt` |
 | 詳細の順次取得 | `meta:status`・`meta:setEnabled`・`meta:setSpeed`・`meta:runNow`・`meta:refetchAll` |

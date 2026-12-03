@@ -1373,6 +1373,13 @@ body.is-popup {
 }
 
 /* ── 設定の「統計・書き出し」 ───────────────────────────── */
+/* 見出しの右に共有ボタン */
+.stats__head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
 .stats__cards {
   display: flex;
   flex-wrap: wrap;

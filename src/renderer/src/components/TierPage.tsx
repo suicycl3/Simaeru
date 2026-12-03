@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import type { Playlist } from '@shared/types';
 import {
   DEFAULT_EXPORT,
-  IMAGE_FORMATS,
   MAX_TIERS,
   MAX_TIER_ITEMS,
   MAX_TIER_LABEL,
@@ -23,6 +22,8 @@ import {
 } from '@shared/tierList';
 import { t } from '@shared/i18n';
 import { drawTierImage } from '../lib/tierImage';
+import type { ShareSource } from '../lib/share';
+import ShareMenu from './ShareMenu';
 
 const LAST_KEY = 'tier.last';
 const SIZE_KEY = 'tier.size';
@@ -155,6 +156,16 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
     void open(Number(readPref(LAST_KEY)) || null).catch(fail);
   }, [open, fail]);
 
+  // MCP（AI のアプリ）が表を作った・並べたら、一覧と開いている表を読み直す
+  useEffect(
+    () =>
+      window.api.on.tiersChanged(({ id }) => {
+        const current = boardRef.current?.id ?? null;
+        void open(current ?? id).catch(fail);
+      }),
+    [open, fail]
+  );
+
   /** 画面の並びを変えて保存する */
   const change = (update: (b: TierBoard) => Partial<TierBoard>): void => {
     const current = boardRef.current;
@@ -259,18 +270,22 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
     void add((id) => window.api.tiers.addText(id, value));
   };
 
-  const exportImage = (): Promise<void> =>
-    run(async () => {
-      const current = boardRef.current;
-      if (!current) return;
-      await saving.current;
-      const image = await drawTierImage(current, await window.api.tiers.covers(current.id), exportOptions, t('未分類'));
-      const saved = await window.api.tiers.exportImage(image, current.name, exportOptions.format);
-      if (saved) {
-        setExporting(false);
-        setMessage(t('画像を保存しました: {path}', { path: saved }));
+  /** 共有（コピー・保存）する画像。形式は行き先が決める。画質・大きさなどは「画像の設定」のもの */
+  const shareSource: ShareSource | null = board
+    ? {
+        name: board.name,
+        render: async (format: TierImageFormat) => {
+          const current = boardRef.current;
+          if (!current) throw new Error('no board');
+          await saving.current;
+          return drawTierImage(current, await window.api.tiers.covers(current.id), { ...exportOptions, format }, t('未分類'));
+        }
       }
-    });
+    : null;
+  const onShareResult = (text: string, isError = false): void => {
+    setError(isError ? text : '');
+    setMessage(isError ? '' : text);
+  };
 
   const move = (id: number, tier: string | null, before: number | null = null): void =>
     change((b) => ({ items: moveItem(b.items, id, tier, before) }));
@@ -440,43 +455,41 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
                 {t('表を削除')}
               </button>
               {sizeSelect(size, setSize)}
-              <button
-                className={`btn ${exporting ? 'btn--ghost' : 'btn--primary'}`}
-                disabled={busy || board.items.length === 0}
-                aria-expanded={exporting}
-                onClick={() => setExporting((v) => !v)}
-              >
-                {t('画像で保存…')}
+              <ShareMenu
+                align="left"
+                className="btn btn--primary"
+                source={shareSource}
+                disabled={busy || board.items.length === 0 || (!exportOptions.unranked && ranked === 0)}
+                disabledTitle={board.items.length === 0 ? t('項目がありません') : t('段に置いた項目がありません')}
+                extra={[
+                  {
+                    label: exporting ? t('画像の設定を閉じる') : t('画像の設定…'),
+                    hint: t('画質・項目の大きさ・名前や未分類を入れるか'),
+                    onSelect: () => setExporting((v) => !v)
+                  }
+                ]}
+                onResult={onShareResult}
+              />
+              <button className="btn btn--ghost" aria-expanded={exporting} title={t('画像の設定…')} onClick={() => setExporting((v) => !v)}>
+                ⚙
               </button>
             </>
           )}
         </div>
 
         {board && exporting && (
-          <div className="tier__export" role="group" aria-label={t('画像で保存')}>
-            <label className="tier__field">
-              {t('形式')}
-              <select className="select select--xs" value={exportOptions.format} onChange={(e) => setOption('format', e.target.value as TierImageFormat)}>
-                {(Object.keys(IMAGE_FORMATS) as TierImageFormat[]).map((f) => (
-                  <option key={f} value={f}>
-                    {IMAGE_FORMATS[f].label}
-                  </option>
-                ))}
-              </select>
+          <div className="tier__export" role="group" aria-label={t('画像の設定')}>
+            <label className="tier__field" title={t('JPEG・WebP で保存するときの画質')}>
+              {t('画質（JPEG・WebP）')}
+              <input
+                type="range"
+                min={50}
+                max={100}
+                value={Math.round(exportOptions.quality * 100)}
+                onChange={(e) => setOption('quality', Number(e.target.value) / 100)}
+              />
+              <span className="tier__quality">{Math.round(exportOptions.quality * 100)}</span>
             </label>
-            {exportOptions.format !== 'png' && (
-              <label className="tier__field">
-                {t('画質')}
-                <input
-                  type="range"
-                  min={50}
-                  max={100}
-                  value={Math.round(exportOptions.quality * 100)}
-                  onChange={(e) => setOption('quality', Number(e.target.value) / 100)}
-                />
-                <span className="tier__quality">{Math.round(exportOptions.quality * 100)}</span>
-              </label>
-            )}
             <label className="tier__field">
               {t('項目の大きさ')}
               {sizeSelect(exportOptions.size, (v) => setOption('size', v), 'select select--xs')}
@@ -493,14 +506,6 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
               <input type="checkbox" checked={exportOptions.unranked} onChange={(e) => setOption('unranked', e.target.checked)} />
               {t('未分類も入れる')}
             </label>
-            <button
-              className="btn btn--primary btn--xs"
-              disabled={busy || (!exportOptions.unranked && ranked === 0)}
-              title={!exportOptions.unranked && ranked === 0 ? t('段に置いた項目がありません') : undefined}
-              onClick={() => void exportImage()}
-            >
-              {t('保存先を選んで保存…')}
-            </button>
           </div>
         )}
 

@@ -465,7 +465,16 @@ export function installDevMock(): void {
         Object.fromEntries(
           (mockTiers.find((b) => b.id === id)?.items ?? []).filter((i) => i.coverUrl?.startsWith('data:')).map((i) => [i.id, i.coverUrl as string])
         ),
-      exportImage: async () => null
+    },
+    share: {
+      saveImage: async (image: Uint8Array, name: string, format: string) => {
+        (window as unknown as { __shared?: unknown[] }).__shared = [...((window as unknown as { __shared?: unknown[] }).__shared ?? []), { kind: 'save', name, format, bytes: image.length, head: [...image.slice(0, 12)] }];
+        return `C:/Users/you/Downloads/${name}.${format}`;
+      },
+      copyImage: async (image: Uint8Array) => {
+        (window as unknown as { __shared?: unknown[] }).__shared = [...((window as unknown as { __shared?: unknown[] }).__shared ?? []), { kind: 'copy', bytes: image.length, head: [...image.slice(0, 8)] }];
+        return true;
+      }
     },
     playlists: {
       list: async () => mockPlaylists.map(toPlaylist),
@@ -696,6 +705,7 @@ export function installDevMock(): void {
       filesChanged: noop,
       playChanged: noop,
       mcpShowWork: noop,
+      tiersChanged: noop,
       mcpStartSync: noop,
       mcpChanged: (cb: (status: unknown) => void) => {
         mcpListeners.add(cb);

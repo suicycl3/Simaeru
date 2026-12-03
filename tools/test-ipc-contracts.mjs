@@ -25,7 +25,12 @@ global.__ipcTest = {
     handle: (name, callback) => { assert(!handlers.has(name), `duplicate ${name}`); handlers.set(name, callback); },
     on: (name, callback) => { assert(!listeners.has(name), `duplicate ${name}`); listeners.set(name, callback); }
   },
-  dialog: { showSaveDialog: async () => saveDialogResult, showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+  dialog: { showSaveDialog: async (...a) => { global.__ipcTest.saveDialogs.push(a.at(-1)); return saveDialogResult; }, showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+  saveDialogs: [],
+  // 共有のコピー（クリップボード）は置いたものを控える
+  clipboard: { writeText: async () => {}, write: async (items) => { global.__ipcTest.clipboardItems.push(...items); } },
+  ClipboardItem: class { constructor(items) { this.items = items; this.types = Object.keys(items); } },
+  clipboardItems: [],
   app: { getVersion: () => '0.0.0-test', getPath: () => work, getAppPath: () => root, quit: () => { global.__ipcTest.quits++; } },
   quits: 0,
   // アプリログ（src/main/log.ts）の差し替え
@@ -236,7 +241,7 @@ try {
   } }) };
   load('tiers').registerTiersIpc({ repo: tierRepo, getWindow: () => null });
   assert.deepEqual(channels('tiers:'), ['tiers:list', 'tiers:get', 'tiers:create', 'tiers:duplicate', 'tiers:rename', 'tiers:delete',
-    'tiers:add', 'tiers:addImages', 'tiers:addText', 'tiers:save', 'tiers:covers', 'tiers:exportImage'].sort());
+    'tiers:add', 'tiers:addImages', 'tiers:addText', 'tiers:save', 'tiers:covers'].sort());
   invoke('tiers:create', ' 表 '); invoke('tiers:add', 1, [2]);
   assert.deepEqual(tierCalls, [['create', '表'], ['add', 1, [2]]]);
   assert.throws(() => invoke('tiers:create', '  '));
@@ -260,11 +265,26 @@ try {
   assert.ok(!fs.existsSync(path.join(work, 'covers', entry.imageFile)), '使わない画像は消す');
   assert.ok(fs.existsSync(path.join(work, 'covers', 'cover.jpg')), '表紙は残す');
   assert.deepEqual(invoke('tiers:covers', 1), {});
-  // 保存先の選択を取り消したら書かない。形式は PNG・JPEG・WebP
-  for (const format of ['png', 'jpg', 'webp']) assert.equal(await invoke('tiers:exportImage', new Uint8Array([1]), 'x', format), null);
-  await assert.rejects(invoke('tiers:exportImage', new Uint8Array([1]), 'x', 'bmp'));
-  await assert.rejects(invoke('tiers:exportImage', new Uint8Array(), 'x', 'png'));
-  console.log('PASS tier IPC channels, 名前・文字の確認, 画像の取り込みと片付け, 書き出しの形式と取り消し');
+  console.log('PASS tier IPC channels, 名前・文字の確認, 画像の取り込みと片付け');
+
+  // ── 共有（結果の画像の保存・コピー） ──
+  load('share').registerShareIpc({ getWindow: () => null });
+  assert.deepEqual(channels('share:'), ['share:copyImage', 'share:saveImage']);
+  // 保存先の選択を取り消したら書かない。形式は PNG・JPEG・WebP。ファイル名に使えない文字は _ にする
+  for (const format of ['png', 'jpg', 'webp']) assert.equal(await invoke('share:saveImage', new Uint8Array([1]), 'a/b:c', format), null);
+  assert.equal(path.basename(global.__ipcTest.saveDialogs.at(-1).defaultPath), 'a_b_c.webp');
+  await assert.rejects(invoke('share:saveImage', new Uint8Array([1]), 'x', 'bmp'));
+  await assert.rejects(invoke('share:saveImage', new Uint8Array(), 'x', 'png'));
+  saveDialogResult = { canceled: false, filePath: path.join(work, 'shared.png') };
+  assert.equal(await invoke('share:saveImage', png, '表', 'png'), path.join(work, 'shared.png'));
+  assert.deepEqual([...fs.readFileSync(path.join(work, 'shared.png'))], [...png]);
+  saveDialogResult = { canceled: true };
+  // コピーは PNG だけをクリップボードに置く
+  assert.equal(await invoke('share:copyImage', png), true);
+  assert.deepEqual(global.__ipcTest.clipboardItems.at(-1).types, ['image/png']);
+  await assert.rejects(invoke('share:copyImage', new TextEncoder().encode('not an image')));
+  await assert.rejects(invoke('share:copyImage', 'x'));
+  console.log('PASS share IPC: 保存の形式・ファイル名・取り消し, PNG のコピー');
 
   // ── 統計・書き出し ─────────────────────────────────
   const statsSettings = new Map();

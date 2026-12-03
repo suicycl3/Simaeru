@@ -57,6 +57,14 @@ try {
     assert.equal(buildUsageStats(rows, sessions, { from: '2027-01' }).totalMs, 0);
   });
 
+  await test('期間は日単位でも絞れる（終わりの日はその日の終わりまで）', async () => {
+    const day = buildUsageStats(rows, sessions, { from: '2026-11-01', to: '2026-11-03' });
+    assert.equal(day.totalMs, 3 * H, '11/1 の 0〜1 時と 11/3 の 20〜22 時');
+    assert.equal(day.firstMonth, '2026-11');
+    assert.equal(buildUsageStats(rows, sessions, { from: '2026-11-04', to: '2026-11-04' }).totalMs, 0);
+    assert.equal(buildUsageStats(rows, sessions, { to: '2026-10-31' }).totalMs, 2 * H, '9/10 と 10/31 23 時〜24 時');
+  });
+
   await test('長く使った順: 作品・種別・ブランド・声優・タグ（属性のタグだけ、名寄せして）', async () => {
     const s = buildUsageStats(rows, sessions, {});
     assert.deepEqual(s.topWorks.map((w) => [w.id, w.label, w.productId, w.count / H]), [[1, '作品1', 'RJ001', 4], [3, '作品3', 'RJ003', 1], [2, '作品2', 'RJ002', 0.5]]);

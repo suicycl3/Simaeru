@@ -9,6 +9,7 @@
 import type { Creator, WorkType } from './types';
 import { WORK_TYPE_LABELS } from './types';
 import type { PlayKind, PlaySession } from './playTime';
+import { dayStart, parseDay } from './dateRange';
 import {
   EMPTY_TAG_OVERRIDES,
   TAG_GROUPS,
@@ -53,9 +54,9 @@ export const hasTagInfo = (row: Pick<StatsRow, 'siteId' | 'metaFetched'>): boole
 export const hasPeopleInfo = (row: Pick<StatsRow, 'metaFetched'>): boolean => row.metaFetched !== false;
 
 export interface StatsFilter {
-  /** 'YYYY-MM'（この月を含む） */
+  /** 'YYYY-MM-DD'（この日を含む）。'YYYY-MM' ならその月の初日から */
   from?: string | null;
-  /** 'YYYY-MM'（この月を含む） */
+  /** 'YYYY-MM-DD'（この日を含む）。'YYYY-MM' ならその月の末日まで */
   to?: string | null;
   /** 空・省略ならすべてのサイト */
   siteIds?: string[];
@@ -159,14 +160,38 @@ function shiftMonth(month: string, delta: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+/** その月の末日（'YYYY-MM-DD'） */
+function lastDayOf(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * 期間の両端を日付（'YYYY-MM-DD'）にそろえる。'YYYY-MM'（前の版・MCP の月の指定）は月の初日・末日にする。
+ * 読めない値（入力の途中など）は、その端を指定しないものとみなす
+ */
+export function statsDays(filter: StatsFilter): { from: string | null; to: string | null } {
+  const day = (value: string | null | undefined, end: boolean): string | null => {
+    if (!value) return null;
+    if (/^\d{4}-\d{2}$/.test(value)) {
+      const [y, m] = value.split('-').map(Number);
+      return y >= 1900 && m >= 1 && m <= 12 ? (end ? lastDayOf(value) : `${value}-01`) : null;
+    }
+    return parseDay(value);
+  };
+  return { from: day(filter.from, false), to: day(filter.to, true) };
+}
+
 function filterRows(rows: StatsRow[], filter: StatsFilter): Array<StatsRow & { month: string }> {
   const sites = filter.siteIds?.length ? new Set(filter.siteIds) : null;
+  const { from, to } = statsDays(filter);
   const out: Array<StatsRow & { month: string }> = [];
   for (const row of rows) {
     const month = monthOf(row.purchasedAt);
     if (!month) continue;
-    if (filter.from && month < filter.from) continue;
-    if (filter.to && month > filter.to) continue;
+    const day = row.purchasedAt!.slice(0, 10);
+    if (from && day < from) continue;
+    if (to && day > to) continue;
     if (sites && !sites.has(row.siteId)) continue;
     out.push({ ...row, month });
   }
@@ -399,8 +424,9 @@ export function buildRaceData(rows: StatsRow[], options: RaceOptions, overrides:
   const dictionary = dictionaryOf(overrides);
   const blurbs = new Set(overrides.blurbs ?? []);
   const all = list.map((r) => r.month).sort();
-  const from = options.from ?? all[0];
-  const to = options.to ?? all.at(-1);
+  const days = statsDays(options);
+  const from = days.from?.slice(0, 7) ?? all[0];
+  const to = days.to?.slice(0, 7) ?? all.at(-1);
   if (!from || !to || from > to) return { months: [], monthTotals: [], series: [], missing: { total: 0, recent: 0 }, totalKeys: 0 };
   const months = monthRange(from, to);
   const index = new Map(months.map((m, i) => [m, i]));
@@ -675,11 +701,6 @@ const monthKey = (at: number): string => {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
-/** その月の始まり（この PC の時刻） */
-const monthStartOf = (month: string): number => {
-  const [y, m] = month.split('-').map(Number);
-  return new Date(y, m - 1, 1).getTime();
-};
 
 /** 1回の記録を、時（ちょうど 0 分）の区切りで分ける。月・曜日・時間帯に分けて数えるため */
 function* hourSlices(start: number, end: number): Generator<{ at: number; ms: number }> {
@@ -706,8 +727,9 @@ export function buildUsageStats(
 ): UsageStats {
   const sites = filter.siteIds?.length ? new Set(filter.siteIds) : null;
   const byId = new Map(rows.filter((r) => r.id !== undefined).map((r) => [r.id as number, r]));
-  const from = filter.from ? monthStartOf(filter.from) : Number.NEGATIVE_INFINITY;
-  const to = filter.to ? monthStartOf(shiftMonth(filter.to, 1)) : Number.POSITIVE_INFINITY;
+  const days = statsDays(filter);
+  const from = days.from ? dayStart(days.from) : Number.NEGATIVE_INFINITY;
+  const to = days.to ? dayStart(days.to, 1) : Number.POSITIVE_INFINITY;
 
   const monthly = new Map<string, { ms: number; byKind: Record<PlayKind, number> }>();
   const perWork = new Map<number, number>();
@@ -738,8 +760,8 @@ export function buildUsageStats(
   }
 
   const months = [...monthly.keys()].sort();
-  const firstMonth = filter.from ?? months[0] ?? null;
-  const lastMonth = filter.to ?? months.at(-1) ?? null;
+  const firstMonth = days.from?.slice(0, 7) ?? months[0] ?? null;
+  const lastMonth = days.to?.slice(0, 7) ?? months.at(-1) ?? null;
   const range = firstMonth && lastMonth && firstMonth <= lastMonth ? monthRange(firstMonth, lastMonth) : [];
 
   // 作品ごとの時間を、種別・タグ・ブランド・人に足す

@@ -68,7 +68,10 @@ export interface TierUpload {
   data: Uint8Array;
 }
 
-export type TierImageFormat = 'png' | 'jpg' | 'webp';
+import type { ImageFormat } from './share';
+export { IMAGE_FORMATS } from './share';
+
+export type TierImageFormat = ImageFormat;
 export type TierCellSize = 'small' | 'medium' | 'large';
 
 /** 画像に書き出すときの設定 */
@@ -87,12 +90,6 @@ export interface TierExportOptions {
 }
 
 export const DEFAULT_EXPORT: TierExportOptions = { format: 'png', quality: 0.92, size: 'medium', title: true, unranked: false, names: false };
-
-export const IMAGE_FORMATS: Record<TierImageFormat, { mime: string; ext: string; label: string }> = {
-  png: { mime: 'image/png', ext: 'png', label: 'PNG' },
-  jpg: { mime: 'image/jpeg', ext: 'jpg', label: 'JPEG' },
-  webp: { mime: 'image/webp', ext: 'webp', label: 'WebP' }
-};
 
 export const MAX_TIERS = 20;
 /** 1 つの表に入れられる項目の数。全部を一度に描くので上限を置く */

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { locale, t } from '@shared/i18n';
 import { formatPlayTime, PLAY_KINDS, type PlayKind } from '@shared/playTime';
 import type { RankItem, StatsFilter, UsageStats } from '@shared/purchaseStats';
+import ShareMenu from '../ShareMenu';
+import { drawStatsImage, type StatsImageSpec } from '../../lib/statsImage';
 
 const KIND_COLORS: Record<PlayKind, string> = { game: '#66c0f4', view: '#9bd36b', listen: '#e3a35b', watch: '#c78ae6' };
 const KIND_LABELS = (): Record<PlayKind, string> => ({ game: t('ゲーム'), view: t('閲覧'), listen: t('再生（音声）'), watch: t('再生（動画）') });
@@ -15,7 +17,49 @@ const formatMonth = (month: string): string => {
  * 統計の「利用時間」。ゲームのプレイ時間と、内部ビューアで見た・再生した時間を、期間（使った月）・サイトで集計する。
  * 作品・種別・タグ・ブランド・人は、使った時間の長い順に並べる
  */
-export default function UsageStatsPanel({ filter, siteLabels }: { filter: StatsFilter; siteLabels: Record<string, string> }): JSX.Element {
+/** 利用時間を、共有の画像の形に詰める */
+function usageImageSpec(stats: UsageStats, period: string, note: string): StatsImageSpec {
+  const labels = KIND_LABELS();
+  const kinds = PLAY_KINDS.filter((k) => stats.byKind[k] > 0);
+  const ranking = (items: RankItem[]): StatsImageSpec['lists'][number]['items'] =>
+    items.slice(0, 10).map((r) => ({ label: r.label, value: formatPlayTime(r.count), count: r.count }));
+  return {
+    title: t('利用時間'),
+    period,
+    note,
+    cards: [
+      { value: formatPlayTime(stats.totalMs), label: t('{works} 作品 ・ {sessions} 回', { works: stats.works, sessions: stats.sessions }) },
+      ...kinds.map((k) => ({ value: formatPlayTime(stats.byKind[k]), label: labels[k] }))
+    ],
+    chart: {
+      title: t('月ごとの利用時間'),
+      months: stats.monthly.map((m) => m.month),
+      series: kinds.map((k) => ({ label: labels[k], color: KIND_COLORS[k], values: stats.monthly.map((m) => m.byKind[k]) }))
+    },
+    lists: [
+      { title: t('よく使った作品'), items: ranking(stats.topWorks) },
+      { title: t('タグ'), items: ranking(stats.tags) },
+      { title: t('ブランド・サークル'), items: ranking(stats.makers) },
+      { title: t('声優'), items: ranking(stats.voices) }
+    ],
+    footer: new Date().toLocaleDateString(locale())
+  };
+}
+
+export default function UsageStatsPanel({
+  filter,
+  siteLabels,
+  period,
+  note,
+  onShareResult
+}: {
+  filter: StatsFilter;
+  siteLabels: Record<string, string>;
+  /** 期間の文（集計の最初・最後の月を渡すと、指定の無い端を埋める） */
+  period: (first: string | null, last: string | null) => string;
+  note: string;
+  onShareResult: (message: string, error?: boolean) => void;
+}): JSX.Element {
   const [stats, setStats] = useState<UsageStats | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -37,15 +81,23 @@ export default function UsageStatsPanel({ filter, siteLabels }: { filter: StatsF
   }
   const labels = KIND_LABELS();
   const kinds = PLAY_KINDS.filter((k) => stats.byKind[k] > 0);
+  const periodText = period(stats.firstMonth, stats.lastMonth);
   return (
     <>
-      <div className="detail__heading">{t('概要')}</div>
+      <div className="stats__head">
+        <div className="detail__heading">{t('概要')}</div>
+        <ShareMenu
+          className="btn btn--xs"
+          source={{ name: t('利用時間'), render: (format) => drawStatsImage(usageImageSpec(stats, periodText, note), format) }}
+          onResult={onShareResult}
+        />
+      </div>
       <div className="stats__cards">
         <div className="stats__card">
           <div className="stats__value">{formatPlayTime(stats.totalMs)}</div>
           <div className="muted">
             {stats.firstMonth && stats.lastMonth
-              ? t('{0}〜{1} ・ {works} 作品 ・ {sessions} 回', { 0: formatMonth(stats.firstMonth), 1: formatMonth(stats.lastMonth), works: stats.works, sessions: stats.sessions })
+              ? `${periodText} ・ ${t('{works} 作品 ・ {sessions} 回', { works: stats.works, sessions: stats.sessions })}`
               : t('{works} 作品 ・ {sessions} 回', { works: stats.works, sessions: stats.sessions })}
           </div>
         </div>

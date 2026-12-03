@@ -30,18 +30,59 @@ const daysAgo = (n) => {
   d.setDate(d.getDate() - n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} 12:00`;
 };
-const statsRow = (purchasedAt, tags) => ({ siteId: 'dlsite', workType: 'voice', purchasedAt, maker: 'サークルA', creators: [], tags });
-const statsRows = [statsRow(daysAgo(0), ['癒し']), statsRow(daysAgo(13), ['癒し']), statsRow(daysAgo(14), ['耳かき']), statsRow(daysAgo(40), ['耳かき'])];
+const statsRow = (purchasedAt, tags, extra = {}) => ({ siteId: 'dlsite', workType: 'voice', purchasedAt, maker: 'サークルA', creators: [], tags, ...extra });
+const statsRows = [statsRow(daysAgo(0), ['癒し'], { id: 1, title: '作品 1', productId: 'RJ00000001' }), statsRow(daysAgo(13), ['癒し']), statsRow(daysAgo(14), ['耳かき']), statsRow(daysAgo(40), ['耳かき'])];
+/** n 日前の 12 時からの利用（ミリ秒） */
+const usedAt = (n, minutes) => {
+  const start = new Date(daysAgo(n).replace(' ', 'T')).getTime();
+  return { productRef: 1, startedAt: start, endedAt: start + minutes * 60000, kind: 'listen' };
+};
+const sessions = [usedAt(1, 30), usedAt(20, 90)];
+
+/** ティア表の偽物（src/main/db/tierStore.ts と同じ受け答え） */
+function fakeTiers() {
+  const boards = [];
+  let nextItem = 1;
+  const store = {
+    list: () => boards.map((b) => ({ id: b.id, name: b.name, count: b.items.length, updatedAt: 0 })),
+    get: (id) => {
+      const b = boards.find((x) => x.id === id);
+      return b ? structuredClone(b) : null;
+    },
+    create: (name, tiers) => {
+      const b = { id: boards.length + 1, name, tiers, items: [] };
+      boards.push(b);
+      return structuredClone(b);
+    },
+    add: (id, refs) => {
+      const b = boards.find((x) => x.id === id);
+      let added = 0;
+      for (const ref of refs) {
+        if (b.items.some((i) => i.productRef === ref)) continue;
+        b.items.push({ id: nextItem++, tier: null, kind: 'work', productRef: ref, title: `作品 ${ref}`, maker: null, coverPath: null, coverUrl: null });
+        added++;
+      }
+      return { added, overflow: 0 };
+    },
+    save: (id, layout) => {
+      const b = boards.find((x) => x.id === id);
+      b.tiers = layout.tiers;
+      b.items = layout.items.map((p) => ({ ...b.items.find((i) => i.id === p.id), tier: p.tier }));
+    }
+  };
+  return store;
+}
 
 function fakeDeps() {
   const settings = new Map();
-  const calls = { sent: [], favorite: [], used: [], enqueue: [], playlistAdd: [] };
+  const calls = { sent: [], favorite: [], used: [], enqueue: [], playlistAdd: [], queries: [] };
   const playlists = [{ id: 7, name: '夜に聴く', count: 0, createdAt: 0, updatedAt: 0 }];
   const repo = {
     getSetting: (k) => settings.get(k) ?? null,
     setSetting: (k, v) => settings.set(k, v),
     getProduct: (id) => works.find((w) => w.id === id) ?? null,
     queryLibrary: (q) => {
+      calls.queries.push(q);
       let items = works;
       if (q.searchFields?.includes('productId')) items = items.filter((w) => w.productId.toLowerCase().includes(q.search.toLowerCase()));
       else if (q.search) items = items.filter((w) => w.title.includes(q.search));
@@ -58,6 +99,8 @@ function fakeDeps() {
     createPlaylist: (name) => { const p = { id: 8, name, count: 0, createdAt: 0, updatedAt: 0 }; playlists.push(p); return p; },
     addToPlaylist: (id, refs) => { calls.playlistAdd.push([id, refs]); return refs.length; },
     statsRows: () => statsRows,
+    play: { allSessions: () => sessions },
+    tiers: fakeTiers(),
     setFavorite: (id, on) => calls.favorite.push([id, on]),
     setUsed: (id, on) => calls.used.push([id, on])
   };
@@ -122,8 +165,9 @@ try {
   await test('道具の一覧', async () => {
     const client = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['add_to_playlist', 'download_works', 'get_status', 'get_work', 'list_brands', 'list_people', 'list_playlists', 'list_tags',
-      'purchase_stats', 'search_works', 'set_favorite', 'set_used', 'show_work', 'start_sync'].sort());
+    assert.deepEqual(names, ['add_to_playlist', 'create_tier_list', 'download_works', 'get_status', 'get_tier_list', 'get_work', 'list_brands', 'list_people',
+      'list_playlists', 'list_tags', 'list_tier_lists', 'purchase_stats', 'rank_works', 'search_works', 'set_favorite', 'set_used', 'show_work', 'start_sync',
+      'usage_stats'].sort());
     // 設定の「MCP」タブに出す一覧（src/shared/mcpTools.ts）と同じ
     assert.deepEqual(MCP_TOOLS().map((t) => t.name).sort(), names);
     await client.close();
@@ -156,6 +200,55 @@ try {
     const ranged = await call(client, 'purchase_stats', { from: daysAgo(14).slice(0, 10), to: daysAgo(13).slice(0, 10) });
     assert.equal(ranged.value.total, 2);
     assert.equal((await call(client, 'purchase_stats', {})).value.total, 4);
+    await client.close();
+  });
+
+  await test('検索の日付の範囲: 日付・直近の日数（今日を含む）。日付の欄の既定は購入日', async () => {
+    const client = await connect();
+    await call(client, 'search_works', { dateField: 'used', days: 7 });
+    const q = calls.queries.at(-1);
+    assert.equal(q.dateField, 'used');
+    assert.equal(q.dateFrom, daysAgo(6).slice(0, 10));
+    assert.equal(q.dateTo, daysAgo(0).slice(0, 10));
+    await call(client, 'search_works', { dateFrom: '2025-01-01' });
+    assert.deepEqual([calls.queries.at(-1).dateField, calls.queries.at(-1).dateFrom, calls.queries.at(-1).dateTo], ['purchased', '2025-01-01', undefined]);
+    await call(client, 'search_works', { dateFrom: '2025-02-30' });
+    assert.equal(calls.queries.at(-1).dateField, undefined, '無い日付では絞らない');
+    await client.close();
+  });
+
+  await test('利用時間の統計: 期間で絞り、分で返す', async () => {
+    const client = await connect();
+    const all = await call(client, 'usage_stats', {});
+    assert.equal(all.value.totalMinutes, 120);
+    assert.equal(all.value.byKind.listen, 120);
+    assert.deepEqual(all.value.topWorks.map((w) => [w.productId, w.minutes]), [['RJ00000001', 120]]);
+    assert.deepEqual(all.value.tags.map((t) => t.name), ['癒し']);
+    const week = await call(client, 'usage_stats', { days: 7 });
+    assert.equal(week.value.totalMinutes, 30, '20 日前の利用は入らない');
+    await client.close();
+  });
+
+  await test('ティア表: 作る・段に置く（無い作品は足す）・中身を見る。画面に読み直させる', async () => {
+    const client = await connect();
+    const made = await call(client, 'create_tier_list', { name: '好きな作品', tiers: ['神', '良'], works: [1, 'RJ404'] });
+    assert.deepEqual(made.value.tiers.map((t) => t.label), ['神', '良']);
+    assert.deepEqual(made.value.unranked.map((i) => i.workId), [1]);
+    assert.deepEqual(made.value.notFound, ['RJ404']);
+    assert.ok(calls.sent.some(([c, p]) => c === 'tiers:changed' && p.id === made.value.id));
+    assert.deepEqual((await call(client, 'list_tier_lists')).value, [{ id: made.value.id, name: '好きな作品', count: 1 }]);
+    const ranked = await call(client, 'rank_works', { tierList: '好きな作品', tier: '神', works: ['RJ00000002', 1] });
+    assert.equal(ranked.value.added, 1);
+    assert.deepEqual(ranked.value.list.tiers[0].items.map((i) => i.workId), [2, 1], '渡した順に段の末尾へ');
+    assert.deepEqual(ranked.value.list.unranked, []);
+    const back = await call(client, 'rank_works', { tierList: made.value.id, works: [2] });
+    assert.deepEqual(back.value.list.unranked.map((i) => i.workId), [2], '段を省くと未分類に戻す');
+    assert.equal((await call(client, 'rank_works', { tierList: made.value.id, tier: 'Z', works: [1] })).error, true);
+    assert.equal((await call(client, 'get_tier_list', { tierList: 'ない表' })).error, true);
+    const view = await call(client, 'get_tier_list', { tierList: made.value.id });
+    assert.deepEqual(view.value.tiers.map((t) => t.items.length), [1, 0]);
+    const plain = await call(client, 'create_tier_list', { name: '既定の段' });
+    assert.deepEqual(plain.value.tiers.map((t) => t.label), ['S', 'A', 'B', 'C', 'D']);
     await client.close();
   });
 
