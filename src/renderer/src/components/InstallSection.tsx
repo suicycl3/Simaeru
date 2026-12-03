@@ -156,7 +156,15 @@ export default function InstallSection({ product, onChanged, actionHost }: Props
         <p className="muted detail__note">
           {product.linkCandidate.kind === 'dgp'
             ? t('紐付け候補: DMM GAMES PLAYER に入っている「{name}」', { name: product.linkCandidate.name })
-            : t('紐付け候補: 導入済みのプログラム「{name}」（「導入済みプログラムと紐付ける…」から選べます）', { name: product.linkCandidate.name })}
+            : t('紐付け候補: 導入済みのプログラム「{name}」（「導入済みプログラムと紐付ける…」から選べます）', { name: product.linkCandidate.name })}{' '}
+          <button
+            className="btn btn--xs btn--ghost"
+            disabled={busy}
+            title={t('この候補はこの作品のものではないとして外します。もう候補に出しません（ほかに近いものがあれば、それを候補にします）')}
+            onClick={() => void run(() => window.api.install.rejectCandidate(product.id))}
+          >
+            {t('違う（候補から外す）')}
+          </button>
         </p>
       )}
 

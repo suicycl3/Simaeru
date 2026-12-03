@@ -1066,6 +1066,8 @@ export const en: Record<string, string> = {
   '確認': 'Check',
   'ダウンロード済みで、インストール（起動ファイルの紐付け）がまだのゲーム・ツール（紐付け候補のあるものは除く）': 'Downloaded games and tools that are not installed yet (not linked to a launch file), excluding those with link candidates',
   '導入済みのプログラムや DMM GAMES PLAYER の中に、起動の紐付けができそうな相手が見つかったゲーム（「最新にする」で探し直します）': 'Games with a likely match among installed programs or DMM GAMES PLAYER games ("Refresh" looks again)',
+  '違う（候補から外す）': 'Not this one (remove the candidate)',
+  'この候補はこの作品のものではないとして外します。もう候補に出しません（ほかに近いものがあれば、それを候補にします）': 'Mark this candidate as not belonging to this work. It will not be suggested again (another close match becomes the candidate, if any)',
   '└ 紐付け候補あり': '└ Link candidates',
   '└ インストール済み': '└ Installed',
   '起動の紐付け（インストール）が済んでいるゲーム・ツール。DMM GAMES PLAYER や導入済みプログラムと紐付けたものを含みます': 'Games and tools with a linked launch file (installed), including those linked to DMM GAMES PLAYER or an installed program',

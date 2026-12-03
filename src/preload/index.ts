@@ -467,6 +467,8 @@ const api = {
     dgpSummary: (): Promise<DgpSummary> => ipcRenderer.invoke('install:dgpSummary'),
     /** 紐付けの候補を探し直す。@returns 候補のある作品数 */
     refreshCandidates: (): Promise<number> => ipcRenderer.invoke('install:refreshCandidates'),
+    /** 今の紐付けの候補を「違う」として外す（この作品にはもう出さない）。ほかの候補を探し直した後の作品を返す */
+    rejectCandidate: (productRef: number): Promise<Product | null> => ipcRenderer.invoke('install:rejectCandidate', productRef),
     /** 紐付けが生きているかを確かめ直す（変わっていれば更新後の作品、変わらなければ null） */
     checkLink: (productRef: number): Promise<Product | null> => ipcRenderer.invoke('install:checkLink', productRef)
   },

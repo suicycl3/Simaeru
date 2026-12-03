@@ -64,6 +64,12 @@ export function registerInstallIpc({ send, repo, contentCache, getWindow, onLaun
   // 起動直後は重いので少し置いてから
   setTimeout(() => void refreshLinkCandidates(), 20_000);
   ipcMain.handle('install:refreshCandidates', () => refreshLinkCandidates());
+  /** 今の候補を「違う」として外し、ほかに近い相手がいないか探し直す。@returns 外したあとの作品 */
+  ipcMain.handle('install:rejectCandidate', async (_e, productRef: number) => {
+    if (repo.rejectLinkCandidate(productRef)) send('library:changed', { productRef });
+    await refreshLinkCandidates();
+    return repo.getProduct(productRef);
+  });
 
   /** DMM GAMES PLAYER が要る作品を持っているのに、DMM GAMES PLAYER が入っていないかを見る（設定の「アカウント」・サイドバーの警告） */
   ipcMain.handle('install:dgpSummary', async (): Promise<DgpSummary> => {

@@ -672,5 +672,10 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX idx_tier_items_list ON tier_items (list_ref, position);
   CREATE UNIQUE INDEX idx_tier_items_product ON tier_items (list_ref, product_ref) WHERE product_ref IS NOT NULL;
   CREATE INDEX idx_tier_items_ref ON tier_items (product_ref);
+  `,
+
+  // v38: 「違う」と外した紐付けの候補（JSON の配列。'種類:名前'）。探し直しても、この作品にはもう出さない
+  `
+  ALTER TABLE products ADD COLUMN link_candidate_rejected TEXT;
   `
 ];

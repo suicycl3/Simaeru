@@ -250,6 +250,21 @@ app.whenReady().then(async () => {
       check('候補のある作品は「紐付け候補あり」', JSON.stringify(linkable) === JSON.stringify(['VJPROG1', 'samplesoft_0106']) && counts.linkable === 2, { linkable, counts });
       check('候補のある作品は「未インストール」に入らない', !notInstalled.includes('VJPROG1'), notInstalled);
       check('作品の情報にも候補が載る', repo.getProduct(dgpTarget).linkCandidate?.kind === 'dgp');
+      // 「違う」と外した候補は、探し直しても出さない（次に近いものがあればそれを、無ければ候補なし）
+      {
+        const programs = [
+          { key: 'HKLM\\...\\hidamari', displayName: 'ひだまりの向こうがわ', publisher: 'サンプルソフト', installLocation: null, displayIcon: null, version: null },
+          { key: 'HKLM\\...\\hidamari2', displayName: 'ひだまりの向こうがわ 体験版', publisher: 'サンプルソフト', installLocation: null, displayIcon: null, version: null }
+        ];
+        check('候補を外す', repo.rejectLinkCandidate(progTarget) && repo.getProduct(progTarget).linkCandidate === null);
+        check('候補が無ければ外さない', repo.rejectLinkCandidate(noneTarget) === false);
+        const again = findLinkCandidates(repo.linkCandidateTargets().filter((x) => x.id === progTarget), { dgpGames: [], programs, linkedKeys: new Set() });
+        check('外した候補は探し直しても出さず、次に近いものを候補にする', again.get(progTarget)?.name === 'ひだまりの向こうがわ 体験版', again.get(progTarget));
+        repo.setLinkCandidates(again);
+        repo.rejectLinkCandidate(progTarget);
+        const none = findLinkCandidates(repo.linkCandidateTargets().filter((x) => x.id === progTarget), { dgpGames: [], programs, linkedKeys: new Set() });
+        check('全部外したら候補なし', none.get(progTarget) === null, none.get(progTarget));
+      }
       repo.upsertInstallation({ productRef: progTarget, kind: 'linked_existing', installPath: 'C:\\Games\\hidamari', executablePath: 'C:\\Games\\hidamari\\hidamari.exe', uninstallKey: 'HKLM\\...\\hidamari' });
       check('紐付けたら候補ありから外れる', !repo.queryLibrary({ localState: 'linkable', limit: 50 }).items.some((p) => p.productId === 'VJPROG1') && repo.localCounts().linkable === 1);
       for (const id of [dgpTarget, progTarget, noneTarget]) db.prepare('DELETE FROM products WHERE id = ?').run(id);

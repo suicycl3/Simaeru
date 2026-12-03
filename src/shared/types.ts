@@ -206,6 +206,11 @@ export interface LinkCandidate {
   score: number;
 }
 
+/** 「違う」と外した紐付けの候補を覚えておくときの名前（'種類:名前'）。前の版で持っていた候補にも使えるよう、キーではなく表示名で持つ */
+export function candidateId(c: Pick<LinkCandidate, 'kind' | 'name'>): string {
+  return `${c.kind}:${c.name}`;
+}
+
 /** 総集編の画面に出す作品の要点 */
 export interface ProductBrief {
   id: number;

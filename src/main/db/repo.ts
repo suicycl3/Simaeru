@@ -42,6 +42,7 @@ import type {
   CreatorCount,
 } from '@shared/types';
 import { catalogStoreOf } from '../sites/catalogParse';
+import { candidateId } from '@shared/types';
 import type { StatsRow } from '@shared/purchaseStats';
 
 /** 総集編の収録作品を読み取る材料 */
@@ -905,17 +906,42 @@ export class Repo {
    * 紐付けの候補を探す対象: まだ紐付けていない作品のうち、ゲーム・ツール（PCゲーム区分で種別不明を含む）か、
    * 「DMM GAMES PLAYER専用」のタグがあるもの
    */
-  linkCandidateTargets(): Array<Pick<Product, 'id' | 'title' | 'maker' | 'productId' | 'tags'>> {
+  linkCandidateTargets(): Array<Pick<Product, 'id' | 'title' | 'maker' | 'productId' | 'tags'> & { rejected: string[] }> {
     const rows = this.db
       .prepare(
-        `SELECT p.id, p.title, p.maker, p.product_id, p.tags FROM products p
+        `SELECT p.id, p.title, p.maker, p.product_id, p.tags, p.link_candidate_rejected FROM products p
           WHERE NOT ${INSTALLED}
             AND (p.work_type IN ('game', 'tool')
                  OR (p.category = 'game' AND (p.work_type IS NULL OR p.work_type = 'other'))
                  OR p.tags LIKE '%DMM GAMES PLAYER専用%')`
       )
-      .all() as Array<{ id: number; title: string; maker: string | null; product_id: string; tags: string }>;
-    return rows.map((r) => ({ id: r.id, title: r.title, maker: r.maker, productId: r.product_id, tags: parseJson<string[]>(r.tags, []) }));
+      .all() as Array<{ id: number; title: string; maker: string | null; product_id: string; tags: string; link_candidate_rejected: string | null }>;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      maker: r.maker,
+      productId: r.product_id,
+      tags: parseJson<string[]>(r.tags, []),
+      rejected: parseJson<string[]>(r.link_candidate_rejected, [])
+    }));
+  }
+
+  /**
+   * 今の紐付けの候補を「違う」として外す。探し直しても、この作品にはもう出さない。
+   * @returns 外したか（候補が無ければ false）
+   */
+  rejectLinkCandidate(productRef: number): boolean {
+    const row = this.db.prepare('SELECT link_candidate, link_candidate_rejected FROM products WHERE id = ?').get(productRef) as
+      | { link_candidate: string | null; link_candidate_rejected: string | null }
+      | undefined;
+    const current = parseJson<LinkCandidate | null>(row?.link_candidate ?? null, null);
+    if (!row || !current) return false;
+    const rejected = new Set(parseJson<string[]>(row.link_candidate_rejected, []));
+    rejected.add(candidateId(current));
+    this.db
+      .prepare('UPDATE products SET link_candidate = NULL, link_candidate_rejected = ? WHERE id = ?')
+      .run(JSON.stringify([...rejected]), productRef);
+    return true;
   }
 
   /** 紐付けの候補をまとめて入れ替える（候補の無いものは null にする） */
