@@ -24,10 +24,12 @@ import { t } from '@shared/i18n';
 import { drawTierImage } from '../lib/tierImage';
 import type { ShareSource } from '../lib/share';
 import ShareMenu from './ShareMenu';
+import TierFinder, { TierCover } from './TierFinder';
 
 const LAST_KEY = 'tier.last';
 const SIZE_KEY = 'tier.size';
 const EXPORT_KEY = 'tier.export';
+const FINDER_KEY = 'tier.finder';
 
 function readPref(key: string): string | null {
   try {
@@ -75,22 +77,6 @@ interface Props {
   getShownIds: () => Promise<number[]>;
 }
 
-function Card({ item }: { item: TierItem }): JSX.Element {
-  const local = item.coverPath ? `libcover://${item.coverPath}` : null;
-  const [src, setSrc] = useState(local ?? item.coverUrl);
-  return src ? (
-    <img
-      src={src}
-      alt={item.title}
-      draggable={false}
-      loading="lazy"
-      onError={() => setSrc(item.coverUrl && src !== item.coverUrl ? item.coverUrl : null)}
-    />
-  ) : (
-    <span className={`tier__noCover ${item.kind === 'text' ? 'tier__noCover--text' : ''}`}>{item.title}</span>
-  );
-}
-
 /**
  * ティア表: 作品や自分の画像・文字を S・A などの段にドラッグして並べる。表はいくつでも作れて、変えるたびに保存する。
  * ドラッグできない操作のために、項目を押して選んでから、行き先のボタンで移すこともできる。
@@ -114,12 +100,16 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
   });
   const [fileOver, setFileOver] = useState(false);
   const dragged = useRef<number | null>(null);
+  /** 「作品を探す」から段へドラッグしている作品 */
+  const draggedWork = useRef<number | null>(null);
+  const [finderOpen, setFinderOpen] = useState(() => readPref(FINDER_KEY) === '1');
   const fileInput = useRef<HTMLInputElement>(null);
   const boardRef = useRef<TierBoard | null>(null);
   /** 保存は出した順に 1 つずつ（古い並びがあとから上書きしないように） */
   const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => writePref(SIZE_KEY, size), [size]);
+  useEffect(() => writePref(FINDER_KEY, finderOpen ? '1' : '0'), [finderOpen]);
   useEffect(() => writePref(EXPORT_KEY, JSON.stringify(exportOptions)), [exportOptions]);
   // 段のメニューは、ほかの所を押したら閉じる
   useEffect(() => {
@@ -314,18 +304,45 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
       return { tiers };
     });
 
+  /** 「作品を探す」から段へ落とした作品を置く。表に無ければ足してから移す */
+  const placeWork = (productRef: number, tier: string | null, before: number | null): Promise<void> =>
+    run(async () => {
+      const current = boardRef.current;
+      if (!current) return;
+      await saving.current;
+      if (!current.items.some((i) => i.productRef === productRef)) {
+        const result = await window.api.tiers.add(current.id, [productRef]);
+        if (result.added === 0) {
+          report(result);
+          return;
+        }
+        await open(current.id);
+      }
+      const item = boardRef.current?.items.find((i) => i.productRef === productRef);
+      if (item) move(item.id, tier, before);
+    });
+
   const reset = (): void => {
     if (!window.confirm(t('すべての項目を未分類に戻しますか？'))) return;
     change((b) => ({ items: clearTier(b.items, null) }));
   };
 
   /** 外（エクスプローラーなど）からファイルを持ってきているか */
-  const isFileDrag = (e: DragEvent): boolean => dragged.current === null && e.dataTransfer.types.includes('Files');
+  const isFileDrag = (e: DragEvent): boolean =>
+    dragged.current === null && draggedWork.current === null && e.dataTransfer.types.includes('Files');
 
   /** 段（未分類は null）の、項目を置ける場所 */
   const zone = (tier: string | null, label: string): JSX.Element => {
     const items = board?.items.filter((i) => i.tier === tier) ?? [];
     const drop = (e: DragEvent, before: number | null): void => {
+      if (draggedWork.current !== null) {
+        e.preventDefault();
+        e.stopPropagation();
+        const ref = draggedWork.current;
+        draggedWork.current = null;
+        void placeWork(ref, tier, before);
+        return;
+      }
       if (dragged.current === null) return; // ファイルは表全体で受ける
       e.preventDefault();
       e.stopPropagation();
@@ -372,7 +389,7 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
               if (e.key === 'Delete') takeOut(item.id);
             }}
           >
-            <Card item={item} />
+            <TierCover item={item} />
           </button>
         ))}
       </div>
@@ -380,6 +397,12 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
   };
 
   const picked = board?.items.find((i) => i.id === selected) ?? null;
+  /** 作品ごとの、置いてある段の名前（未分類は null） */
+  const placement = new Map(
+    (board?.items ?? []).flatMap((i) =>
+      i.productRef !== null ? [[i.productRef, i.tier === null ? null : (board?.tiers.find((r) => r.id === i.tier)?.label ?? null)] as const] : []
+    )
+  );
   const unranked = board?.items.filter((i) => i.tier === null).length ?? 0;
   const ranked = (board?.items.length ?? 0) - unranked;
   const setOption = <K extends keyof TierExportOptions>(key: K, value: TierExportOptions[K]): void =>
@@ -470,9 +493,6 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
                 ]}
                 onResult={onShareResult}
               />
-              <button className="btn btn--ghost" aria-expanded={exporting} title={t('画像の設定…')} onClick={() => setExporting((v) => !v)}>
-                ⚙
-              </button>
             </>
           )}
         </div>
@@ -506,12 +526,23 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
               <input type="checkbox" checked={exportOptions.unranked} onChange={(e) => setOption('unranked', e.target.checked)} />
               {t('未分類も入れる')}
             </label>
+            <button className="btn btn--xs btn--ghost" onClick={() => setExporting(false)}>
+              {t('閉じる')}
+            </button>
           </div>
         )}
 
         {board && (
           <div className="tier__bar">
             <span className="muted">{t('足す')}</span>
+            <button
+              className={`btn btn--xs ${finderOpen ? 'btn--primary' : ''}`}
+              aria-expanded={finderOpen}
+              title={t('一覧に戻らずに、ここで条件を変えながら作品を探して足します')}
+              onClick={() => setFinderOpen((v) => !v)}
+            >
+              🔍 {t('作品を探す')}
+            </button>
             <button className="btn btn--xs" disabled={busy || shownTotal === 0} onClick={() => void add(async (id) => window.api.tiers.add(id, await getShownIds()))}>
               {t('一覧に表示中の {0} 件', { 0: shownTotal.toLocaleString() })}
             </button>
@@ -591,6 +622,7 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
           </div>
         )}
 
+        <div className="tier__body">
         <div className="modal__scroll">
           {!lists && !error && <p className="muted">{t('読み込み中…')}</p>}
           {lists && !board && <p className="muted">{t('ティア表はまだありません。「＋ 新しい表」で作れます。')}</p>}
@@ -668,6 +700,22 @@ export default function TierPage({ onClose, playlists, checkedIds, shownTotal, g
               <div className="tier__pool">{zone(null, t('未分類'))}</div>
             </>
           )}
+        </div>
+        {board && finderOpen && (
+          <TierFinder
+            placement={placement}
+            busy={busy}
+            onAdd={(refs) => void add((id) => window.api.tiers.add(id, refs))}
+            onDrag={(ref) => (draggedWork.current = ref)}
+            onDropBack={() => {
+              if (dragged.current === null) return false;
+              move(dragged.current, null);
+              dragged.current = null;
+              return true;
+            }}
+            onClose={() => setFinderOpen(false)}
+          />
+        )}
         </div>
       </div>
     </div>

@@ -626,7 +626,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('.sidebar__brand button').click()`);
     await until(`!!document.querySelector('.settingsNav')`);
     await openSection('MCP', `Array.from(document.querySelectorAll('.settings label')).some(l => l.textContent.includes('Enable the MCP server'))`);
-    assert.equal(await js(`document.querySelectorAll('.mcpTools tbody tr').length`), 14);
+    assert.equal(await js(`document.querySelectorAll('.mcpTools tbody tr').length`), 19);
     assert(await js(`Array.from(document.querySelectorAll('.mcpTools code')).some(c => c.textContent === 'download_works')`));
     assert.equal(await js(`!!document.querySelector('.settings select')`), false, '閉じるボタンの動作は「全般」だけに出す');
     await js(`Array.from(document.querySelectorAll('.settings label')).find(l => l.textContent.includes('Enable the MCP server')).querySelector('input').click()`);

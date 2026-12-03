@@ -2444,6 +2444,69 @@ button.cardtag:hover {
 .tier__name {
   width: 220px;
 }
+/* 表と「作品を探す」を横に並べる */
+.tier__body {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+}
+.tier__body > .modal__scroll {
+  min-width: 0;
+}
+.tier__finder {
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex: 0 0 340px;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-left: 12px;
+}
+.tier__finderHead,
+.tier__finderRow {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tier__finderHead {
+  justify-content: space-between;
+}
+.tier__finderDate {
+  width: 128px;
+}
+.tier__finderList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.tier__finderItem {
+  position: relative;
+}
+.tier__finderItem--added {
+  cursor: default;
+  opacity: 0.45;
+}
+.tier__finderBadge {
+  background: rgba(0, 0, 0, 0.7);
+  bottom: 0;
+  color: #fff;
+  font-size: 10px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  text-align: center;
+}
+.tier__finderCheck {
+  color: var(--accent);
+  font-weight: bold;
+  position: absolute;
+  right: 3px;
+  text-shadow: 0 0 3px #000;
+  top: 0;
+}
 .tier__message {
   margin: 0 0 8px;
   overflow-wrap: anywhere;
