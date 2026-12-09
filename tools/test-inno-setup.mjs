@@ -31,7 +31,7 @@ const build = (entry, name) => {
   return require(outfile);
 };
 
-const { parseInnoListing, innoSlices, looksLikeInnoSetup } = build('src/main/archive/innoSetup.ts', 'innoSetup.cjs');
+const { parseInnoListing, innoSlices, looksLikeInnoSetup, fitsBesideFolders } = build('src/main/archive/innoSetup.ts', 'innoSetup.cjs');
 const { TOOL_SPECS } = build('src/main/tools/toolInstaller.ts', 'toolInstaller.cjs');
 
 try {
@@ -73,6 +73,12 @@ try {
     ['apt286_setup-1.bin', 'APT286_SETUP-2.BIN', 'apt286_setup-1a.bin'],
     '同じ名前の -N.bin / -Na.bin だけ（大文字小文字は問わない）'
   );
+
+  // ── パッチなどのフォルダが並んでいるとき ──
+  const game = [{ path: 'game.exe', size: 1 }, { path: 'Data/a.dat', size: 1 }];
+  assert.equal(fitsBesideFolders(game, ['Game_Patch_v1.05']), true, '本体を入れるインストーラ');
+  assert.equal(fitsBesideFolders(game, ['data']), false, '同じ名前のフォルダがある');
+  assert.equal(fitsBesideFolders([{ path: 'Data/a.dat', size: 1 }], ['extra']), false, 'exe が無い（パッチ）');
 
   // ── 見出しで見分ける（読み込みの区切りをまたいでも見つける） ──
   const sig = Buffer.from('Inno Setup Setup Data (6.4.3)', 'latin1');

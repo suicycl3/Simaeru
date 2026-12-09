@@ -8,6 +8,7 @@ import type { Repo } from '../db/repo';
 import { walkFolder } from '../content/contentIndex';
 import { isUnder } from '../content/localProtocol';
 import { launchDgp } from './dmmGamePlayer';
+import { prepareEagls } from './eaglsPortable';
 import { t } from '@shared/i18n';
 
 /**
@@ -188,6 +189,9 @@ export async function launchProduct(repo: Repo, productRef: number): Promise<voi
     repo.markLaunched(productRef);
     return;
   }
+
+  // 準備に失敗しても起動はする（ゲームの側のエラーが出る）
+  await prepareEagls(exe).catch((err: unknown) => console.warn('[install] インストーラ代わりの準備に失敗:', err));
 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false });

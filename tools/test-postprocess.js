@@ -675,6 +675,9 @@ app.whenReady().then(async () => {
         runner.saveSettings({ autoExtract: true, deleteArchiveAfterExtract: false, innounpPath: '' });
         const leftDir = path.join(idir, 'RJINNOLEFT');
         stage(leftDir);
+        // パッチのフォルダが並んでいても取り出す（フォルダはそのまま残す）
+        fs.mkdirSync(path.join(leftDir, 'extra_patch'));
+        fs.writeFileSync(path.join(leftDir, 'extra_patch', 'patch.dat'), 'patch');
         const ilid = addProduct('RJINNOLEFT', 'game');
         repo.addLocalFile({ productRef: ilid, path: leftDir, sizeBytes: 1, kind: 'folder', source: 'extract', derivedFrom: path.join(idir, 'RJINNOLEFT.zip') });
         if (!runner.tools().innounp) {
@@ -690,11 +693,11 @@ app.whenReady().then(async () => {
         check('innounp を入れたら、setup.exe が残ったフォルダの展開を積む', ilj.length === 1 && ilj[0].source === leftDir, ilj.map((j) => [j.kind, j.source]));
         const ildone = await jobDone(ilj[0].id, 600000);
         const leftNames = fs.readdirSync(leftDir).sort();
-        check('インストール先の中身をその場に置き、readme は残す', ildone.state === 'done' && JSON.stringify(leftNames) === JSON.stringify([...appTop, 'readme_setup.txt'].sort()), [ildone.state, ildone.error, ildone.message, leftNames]);
+        check('インストール先の中身をその場に置き、readme は残す', ildone.state === 'done' && JSON.stringify(leftNames) === JSON.stringify([...appTop, 'extra_patch', 'readme_setup.txt'].sort()), [ildone.state, ildone.error, ildone.message, leftNames]);
         check('setup.exe と続きの .bin はごみ箱へ', [setupName, ...slices].every((n) => trashed.slice(before).some((p) => path.basename(p) === n)), trashed.slice(before));
         check('知らせにインストーラを展開したと出る', /インストーラ（Inno Setup）を展開しました/.test(ildone.message), ildone.message);
         const fileCount = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, d) => n + (d.isDirectory() ? fileCount(path.join(dir, d.name)) : 1), 0);
-        check('一覧どおりの数を取り出す', fileCount(leftDir) === listed.app.length + 1, [fileCount(leftDir), listed.app.length]);
+        check('一覧どおりの数を取り出す', fileCount(leftDir) === listed.app.length + 2, [fileCount(leftDir), listed.app.length]);
         check('済んだあとの確認では積み直さない', (await runner.extractDownloadedSelfExtracting()) === 0);
 
         // zip の中に setup.exe + .bin（ダウンロードし終えたとき）: 展開に続けて取り出す

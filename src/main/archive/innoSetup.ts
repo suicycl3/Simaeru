@@ -88,6 +88,19 @@ export function innoSlices(setupExe: string, names: string[]): string[] {
   });
 }
 
+/**
+ * フォルダ（パッチなどの添付）が並んでいる場所に、インストーラの中身を出してよいか。
+ * 中身に exe がある（本体を入れるインストーラで、あとから当てるパッチではない）ことと、
+ * 一番上のフォルダ名がぶつからない（ぶつかると「名前 (2)」になって動かなくなる）ことを見る。
+ */
+export function fitsBesideFolders(app: InnoListing['app'], folders: string[]): boolean {
+  const taken = new Set(folders.map((f) => f.toLowerCase()));
+  return (
+    app.some((e) => /\.exe$/i.test(e.path)) &&
+    !app.some((e) => e.path.includes('/') && taken.has(e.path.split('/')[0].toLowerCase()))
+  );
+}
+
 interface RunResult {
   code: number | null;
   output: string;

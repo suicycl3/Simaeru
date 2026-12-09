@@ -19,7 +19,7 @@ import {
   testArchive
 } from '../archive/sevenZip';
 import { listArchiveEntries } from '../archive/archiveAccess';
-import { extractInnoSetup, innoSlices, listInnoSetup, looksLikeInnoSetup } from '../archive/innoSetup';
+import { extractInnoSetup, fitsBesideFolders, innoSlices, listInnoSetup, looksLikeInnoSetup } from '../archive/innoSetup';
 import { readZipIndex } from '../archive/zipReader';
 import { convertTarget, estimateFlac, moveInto } from '../media/flac';
 import { moveItem } from '../download/relocate';
@@ -322,14 +322,16 @@ export class JobRunner {
 
   /**
    * 展開したフォルダが「自己解凍の exe か Inno Setup のインストーラが1つあるだけ」なら、その exe。
-   * 一番上にフォルダがある・exe が2つ以上あるときは、ゲーム本体などの exe かもしれないので null（触らない）。
+   * exe が2つ以上あるときは、ゲーム本体などの exe かもしれないので null（触らない）。
    * exe のほかのファイル（readme・インストーラの続きの .bin）はあってよい。
+   * フォルダ（パッチなどの添付）が並んでいてよいのは Inno Setup のインストーラだけで、フォルダの中に exe が無く、
+   * インストーラの中身に exe があり（本体を入れるもの）、同じ名前のフォルダを持ち込まないとき。
    */
   private async innerPacked(folder: string): Promise<InnerPacked | null> {
     const { sevenZip, innounp } = this.tools();
     if (!sevenZip && !innounp) return null;
     const items = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
-    if (items.some((i) => i.isDirectory())) return null;
+    const dirs = items.filter((i) => i.isDirectory()).map((i) => i.name);
     const exes = items.filter((i) => i.isFile() && isSfxCandidate(i.name));
     if (exes.length !== 1) return null;
     const file = path.join(folder, exes[0].name);
@@ -338,11 +340,17 @@ export class JobRunner {
     // 使えるツールが増えたら（innounp を入れたら）聞き直す
     const stamp = `${stat.size}:${stat.mtimeMs}:${sevenZip ? 1 : 0}${innounp ? 1 : 0}`;
     if (this.notSfx.get(file) === stamp) return null;
-    if (sevenZip && (await detectSfx(sevenZip, file))) return { file, kind: 'sfx' };
+    for (const dir of dirs) {
+      const inside = await fs.readdir(path.join(folder, dir), { recursive: true }).catch(() => null);
+      if (!inside || inside.some((name) => isSfxCandidate(name))) return null;
+    }
+    if (dirs.length === 0 && sevenZip && (await detectSfx(sevenZip, file))) return { file, kind: 'sfx' };
     // 見出しで当たりを付けてから、innounp が読めるか（対応している版か）を確かめる。読めないものは起動のたびに積み直さない
     if (innounp && (await looksLikeInnoSetup(file))) {
       const listing = await listInnoSetup(innounp, file).catch(() => null);
-      if (listing && listing.app.length > 0) return { file, kind: 'inno' };
+      if (listing && listing.app.length > 0 && (dirs.length === 0 || fitsBesideFolders(listing.app, dirs))) {
+        return { file, kind: 'inno' };
+      }
     }
     this.notSfx.set(file, stamp);
     return null;
