@@ -35,6 +35,6 @@ const fixtureImage = process.env.UI_FIXTURE_IMAGE
   ? [{ url: process.env.UI_FIXTURE_IMAGE, relPath: 'CG/large.png', name: 'large.png', size: Number(process.env.UI_FIXTURE_IMAGE_SIZE ?? 0), container: 'C:/fixture', inArchive: false }]
   : [];
 api.content.index = async productRef => ({
-  productRef, sources: [], documents: [], subtitles: [], images: fixtureImage, videos: [], books: [], lossyOnly: [], pdfStrip: [], archives: [], storage: null, wavBytes: 0, wavCount: 0, audioOnlyInArchive: false,
+  productRef, sources: [], documents: [], subtitles: [], images: fixtureImage, videos: [], books: [], lossyOnly: [], pdfStrip: [], pdfImages: [], archives: [], storage: null, wavBytes: 0, wavCount: 0, audioOnlyInArchive: false,
   audioGroups: [{ folder: '', label: '長い日本語のグループ名', tags: [], tracks: [{ url: silentAudio, relPath: 'long-track.wav', name: '長い日本語のトラック名.wav', size: 44, container: 'C:/fixture', inArchive: false }] }]
 });

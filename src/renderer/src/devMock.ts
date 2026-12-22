@@ -589,7 +589,7 @@ export function installDevMock(): void {
       list: async () => [],
       settings: async () => ({
         settings: { autoExtract: false, deleteArchiveAfterExtract: false, autoFlac: false, lossyOnly: false,
-          stripPdfTypes: [], archiveHandling: { manga: 'archive', cg: 'archive', voice: 'archive', music: 'archive', video: 'archive', novel: 'archive', other: 'archive' },
+          stripPdfTypes: [], pdfToImageTypes: [], archiveHandling: { manga: 'archive', cg: 'archive', voice: 'archive', music: 'archive', video: 'archive', novel: 'archive', other: 'archive' },
           flacMinBytes: 200 * 1024 * 1024, flacOriginal: 'trash', sevenZipPath: '', ffmpegPath: '' },
         tools: { sevenZip: 'C:\\Program Files\\7-Zip\\7z.exe', ffmpeg: null, ffprobe: null }
       }),

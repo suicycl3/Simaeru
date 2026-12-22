@@ -401,7 +401,7 @@ try {
   };
   load('jobs').registerJobsIpc({ repo: libraryRepo, jobs, getWindow: () => null, filesChanged: () => {} });
   assert.deepEqual(channels('jobs:'), ['jobs:list', 'jobs:settings', 'jobs:saveSettings', 'jobs:pickTool', 'jobs:extract',
-    'jobs:flacEstimate', 'jobs:flac', 'jobs:lossyOnly', 'jobs:stripPdf', 'jobs:cancel', 'jobs:retry', 'jobs:remove',
+    'jobs:flacEstimate', 'jobs:flac', 'jobs:lossyOnly', 'jobs:stripPdf', 'jobs:pdfToImages', 'jobs:cancel', 'jobs:retry', 'jobs:remove',
     'jobs:forProduct', 'jobs:removeExtracted'].sort());
   assert.deepEqual(invoke('jobs:list'), ['job']);
   assert.deepEqual(invoke('jobs:settings'), { settings: jobSettings, tools: jobTools });
@@ -461,7 +461,7 @@ try {
   const owner = new Map();
   for (const file of sources) {
     const text = fs.readFileSync(file, 'utf8');
-    for (const match of text.matchAll(/ipcMain\.handle\(\s*'([^']+)'/g)) {
+    for (const match of text.matchAll(/(?:ipcMain|webContents\.ipc)\.handle\(\s*'([^']+)'/g)) {
       const previous = owner.get(match[1]);
       assert.equal(previous, undefined, `duplicate handler ${match[1]} in ${path.relative(root, file)} and ${previous}`);
       owner.set(match[1], path.relative(root, file));

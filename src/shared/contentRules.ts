@@ -306,8 +306,8 @@ export interface PdfStripPlan {
 const PDF_COPY_NAME = /(スマホ|スマートフォン|smart\s*phone|mobile|モバイル|携帯|タブレット|tablet|pdf\s*版|pdf\s*ver|閲覧用)/i;
 /** 画像とは別の内容らしい名前。名前でスマホ向けとわかるもの以外は消さない */
 const PDF_EXTRA_NAME = /(おまけ|オマケ|特典|設定資料|資料集|あとがき|後書き|readme|read_me|説明|注意|manual|マニュアル|台本|シナリオ|script|クレジット|credit)/i;
-/** 画像がこれより少ない作品は、PDF が本体かもしれないので触らない */
-const MIN_IMAGES = 10;
+/** 画像がこれより少ない作品は、PDF が本体かもしれないので消さない（代わりに画像にできる） */
+export const MIN_IMAGES = 10;
 
 /** 名前の比べ方: 番号・記号・空白・括弧を落として小文字に */
 function nameCore(name: string): string {
@@ -355,4 +355,21 @@ export function planPdfStrip(files: Array<{ path: string; size: number }>): PdfS
     else kept.push(f.path);
   }
   return { remove, removeBytes: remove.reduce((s, f) => s + f.size, 0), kept, imageCount: images.length };
+}
+
+/** 本編ではなさそうな PDF の名前（画像にしない） */
+const PDF_NOTE_NAME = /(readme|read_me|お読み|読んで|説明書|注意|manual|マニュアル|利用規約|クレジット|credit|license)/i;
+
+/**
+ * PDF しか入っていない CG・マンガで、画像にする PDF を選ぶ。
+ * - 画像が 10 枚以上ある作品（PDF は写しかおまけ）と、音声・動画が入っている作品（台本かもしれない）は対象外
+ * - 説明書らしい名前のものは残す。ただし、いちばん大きい PDF は名前によらず本編とみなす
+ */
+export function planPdfToImages(files: Array<{ path: string; size: number }>): Array<{ path: string; size: number }> {
+  const exts = files.map((f) => extOf(f.path));
+  if (exts.filter((e) => IMAGE_EXTS.includes(e)).length >= MIN_IMAGES) return [];
+  if (exts.some((e) => AUDIO_EXTS.includes(e) || VIDEO_EXTS.includes(e))) return [];
+  const pdfs = files.filter((f) => extOf(f.path) === '.pdf');
+  const largest = Math.max(...pdfs.map((f) => f.size));
+  return pdfs.filter((f) => f.size === largest || !PDF_NOTE_NAME.test(baseName(f.path.split('\\').join('/'))));
 }

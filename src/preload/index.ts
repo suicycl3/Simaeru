@@ -334,6 +334,9 @@ const api = {
       ipcRenderer.invoke('jobs:lossyOnly', productRef, target, original),
     stripPdf: (productRef: number, target: string, original: FlacOriginal): Promise<number> =>
       ipcRenderer.invoke('jobs:stripPdf', productRef, target, original),
+    /** PDF しか入っていない作品の PDF を、ページごとの画像にする */
+    pdfToImages: (productRef: number, target: string, original: FlacOriginal): Promise<number> =>
+      ipcRenderer.invoke('jobs:pdfToImages', productRef, target, original),
     cancel: (id: number): Promise<void> => ipcRenderer.invoke('jobs:cancel', id),
     retry: (id: number): Promise<void> => ipcRenderer.invoke('jobs:retry', id),
     remove: (id: number): Promise<void> => ipcRenderer.invoke('jobs:remove', id),
@@ -341,6 +344,14 @@ const api = {
     /** 展開したフォルダを消す（元のアーカイブが残っているときだけ。ごみ箱へ） */
     removeExtracted: (productRef: number, folder: string): Promise<boolean> =>
       ipcRenderer.invoke('jobs:removeExtracted', productRef, folder)
+  },
+
+  /** PDF を画像にする隠しウィンドウ専用（ほかの窓から呼んでも受け手が無い。main の media/pdfToImages.ts） */
+  pdfJob: {
+    open: (): Promise<{ size: number; jpeg: boolean }> => ipcRenderer.invoke('pdfjob:open'),
+    read: (begin: number, end: number): Promise<Uint8Array> => ipcRenderer.invoke('pdfjob:read', begin, end),
+    page: (page: number, total: number, bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('pdfjob:page', page, total, bytes),
+    end: (error: string | null): Promise<void> => ipcRenderer.invoke('pdfjob:end', error)
   },
 
   /** 外部ツール（7-Zip / ffmpeg / NeeView）。設定画面から配布元より取得して入れられる */

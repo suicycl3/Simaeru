@@ -74,6 +74,11 @@ export function registerJobsIpc({ repo, jobs, getWindow, filesChanged }: Pick<Ip
     assertProductPath(productRef, target);
     return jobs.enqueueStripPdf(productRef, target, original);
   });
+  /** PDF しか入っていない作品の PDF を、ページごとの画像にする（アーカイブは作り直す） */
+  ipcMain.handle('jobs:pdfToImages', (_e, productRef: number, target: string, original: FlacOriginal) => {
+    assertProductPath(productRef, target);
+    return jobs.enqueuePdfToImages(productRef, target, original);
+  });
   ipcMain.handle('jobs:cancel', (_e, id: number) => jobs.cancel(id));
   ipcMain.handle('jobs:retry', (_e, id: number) => jobs.retry(id));
   ipcMain.handle('jobs:remove', (_e, id: number) => jobs.remove(id));

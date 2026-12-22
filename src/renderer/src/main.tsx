@@ -26,6 +26,11 @@ for (const type of ['dragover', 'drop'] as const) {
 const popup = readPopupSpec(window.location.hash);
 if (popup) document.body.classList.add('is-popup');
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{popup ? <PopupViewer spec={popup} /> : <App />}</React.StrictMode>
-);
+if (window.location.hash === '#pdfjob') {
+  // PDF を画像にするための隠しウィンドウ（main の media/pdfToImages.ts）。画面は描かない
+  void import('./lib/pdfExport').then((m) => m.runPdfExport());
+} else {
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>{popup ? <PopupViewer spec={popup} /> : <App />}</React.StrictMode>
+  );
+}

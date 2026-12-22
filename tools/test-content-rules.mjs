@@ -291,6 +291,15 @@ console.log('\n== 画像と同じ内容の PDF（スマホ向けなど） ==');
   check('おまけ・設定資料らしい名前は大きくても残す', names(rules.planPdfStrip([...imgs('CG', 20), { path: 'おまけ/設定資料集.pdf', size: 9_000_000 }])), []);
   check('画像が少ない作品は触らない（PDF が本体かもしれない）', names(rules.planPdfStrip([...imgs('表紙', 3), { path: 'スマホ版/作品.pdf', size: 9_000_000 }])), []);
   check('音声が入っている作品は触らない（台本 PDF）', names(rules.planPdfStrip([...imgs('イラスト', 20), { path: '台本スマホ用.pdf', size: 9_000_000 }, { path: '01.mp3', size: 1 }])), []);
+  const toImages = (files) => rules.planPdfToImages(files).map((f) => f.path);
+  check('PDF だけの作品は、全部の PDF を画像にする', toImages([{ path: '作品/グレスケ.pdf', size: 417 }, { path: '作品/トーン.pdf', size: 408 }]), ['作品/グレスケ.pdf', '作品/トーン.pdf']);
+  check('表紙の画像が少しあっても対象。説明書らしい PDF は残す', toImages([...imgs('表紙', 3), { path: '本編.pdf', size: 900 }, { path: 'お読みください.pdf', size: 10 }]), ['本編.pdf']);
+  check('いちばん大きい PDF は、名前が説明書らしくても本編とみなす', toImages([{ path: '取扱注意な彼女.pdf', size: 900 }]), ['取扱注意な彼女.pdf']);
+  check('画像が 10 枚以上ある作品・音声のある作品・PDF の無い作品は対象外', [
+    toImages([...imgs('CG', 10), { path: '本編.pdf', size: 900 }]),
+    toImages([{ path: '台本.pdf', size: 900 }, { path: '01.mp3', size: 1 }]),
+    toImages([{ path: 'readme.txt', size: 1 }])
+  ], [[], [], []]);
   check('PDF を消す対象は同人の CG・マンガだけ', [
     policy.pdfStripType({ category: 'doujin', workType: 'cg' }),
     policy.pdfStripType({ category: 'doujin', workType: 'manga' }),

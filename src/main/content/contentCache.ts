@@ -48,9 +48,10 @@ export class ContentCache {
    * v4: PDF の見分け方を変えた（画像フォルダごとの大きさ・フォルダ名との重なり）
    * v5: 「セリフあり」「TEXT」などのフォルダを台本と誤らないようにした（画像の振り分け）
    * v6: おまけの音声だけでは台本扱いにしない・差分フォルダの隣の「TEXT」は画像・単語の途中の no / text を見ない
+   * v7: 画像にできる PDF（pdfImages）を足した
    */
   private signature(productRef: number): string {
-    return `v6|${this.opts.repo.localFileSignature(productRef)}`;
+    return `v7|${this.opts.repo.localFileSignature(productRef)}`;
   }
 
   /** 作り置きを返す。無ければ null（呼び出し側が build を待つ） */
@@ -64,6 +65,7 @@ export class ContentCache {
       // 古い形の作り置き（項目が足りない）は作り直すまでの間、空で埋めておく
       index.lossyOnly ??= [];
       index.pdfStrip ??= [];
+      index.pdfImages ??= [];
       return {
         index,
         install: JSON.parse(row.installJson) as InstallAnalysis[],

@@ -73,6 +73,7 @@ export default function LocalFilesSection({ product, neeview, onOpenPlayer, onOp
   /** MP3 だけ残す前の確認 */
   const [lossyAsk, setLossyAsk] = useState<{ target: string; count: number; bytes: number; kept: number; inArchive: boolean; original: FlacOriginal } | null>(null);
   /** 画像と同じ内容の PDF を消す前の確認 */
+  const [pdfImageAsk, setPdfImageAsk] = useState<{ target: string; count: number; bytes: number; names: string[]; inArchive: boolean; original: FlacOriginal } | null>(null);
   const [pdfAsk, setPdfAsk] = useState<{ target: string; count: number; bytes: number; names: string[]; inArchive: boolean; original: FlacOriginal } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** ごみ箱へ入れる前の確認。paths が null ならこの作品のファイルをすべて */
@@ -337,6 +338,7 @@ export default function LocalFilesSection({ product, neeview, onOpenPlayer, onOp
         const lossy = index?.lossyOnly.find((l) => l.container === f.path);
         // PDF を消せるのは同人の CG・マンガだけ
         const pdf = pdfStripType(product) ? index?.pdfStrip?.find((l) => l.container === f.path) : undefined;
+        const pdfImages = pdfStripType(product) ? index?.pdfImages?.find((l) => l.container === f.path) : undefined;
         return (
           <div className={`file ${f.missingAt ? 'file--missing' : ''}`} key={f.id}>
             <span className="file__name" title={f.path}>
@@ -402,6 +404,17 @@ export default function LocalFilesSection({ product, neeview, onOpenPlayer, onOp
                     }
                   >
                     {t('PDFを消す')}
+                  </button>
+                )}
+                {!job && pdfImages && (isFolder || !!tools?.sevenZip) && (
+                  <button
+                    className="btn btn--xs"
+                    title={t('PDF {count} 件（{1}）をページごとの画像にして、画像ビューアで読めるようにします', { count: pdfImages.count, 1: formatBytes(pdfImages.bytes) })}
+                    onClick={() =>
+                      setPdfImageAsk({ target: f.path, count: pdfImages.count, bytes: pdfImages.bytes, names: pdfImages.names, inArchive: pdfImages.inArchive, original: post?.flacOriginal ?? 'trash' })
+                    }
+                  >
+                    {t('PDFを画像にする')}
                   </button>
                 )}
                 {isArchive && !extracted && !job && !extractMode && index?.storage && (
@@ -590,6 +603,52 @@ export default function LocalFilesSection({ product, neeview, onOpenPlayer, onOp
               {t('消して軽くする')}
             </button>
             <button className="btn btn--xs btn--ghost" onClick={() => setPdfAsk(null)}>
+              {t('やめる')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pdfImageAsk && (
+        <div className="confirm">
+          <div>
+            {t('PDF {count} 件（{1}）を、ページごとの画像にします。', { count: pdfImageAsk.count, 1: formatBytes(pdfImageAsk.bytes) })}
+          </div>
+          <ul className="confirm__list muted">
+            {pdfImageAsk.names.slice(0, 6).map((n) => (
+              <li key={n} title={n}>
+                {n}
+              </li>
+            ))}
+            {pdfImageAsk.names.length > 6 && <li>{t('ほか {length} 件', { length: pdfImageAsk.names.length - 6 })}</li>}
+          </ul>
+          <div className="muted">
+            {t('PDF に入っている画像の元の大きさで書き出します。{0}', { 0: pdfImageAsk.inArchive && t('アーカイブは作業フォルダで作り直し、検査が済んでから入れ替えます。') })}
+          </div>
+          <div className="confirm__row">
+            <select
+              className="select select--xs"
+              value={pdfImageAsk.original}
+              onChange={(e) => setPdfImageAsk({ ...pdfImageAsk, original: e.target.value as FlacOriginal })}
+            >
+              {(Object.keys(ORIGINAL_LABELS) as FlacOriginal[])
+                .filter((k) => pdfImageAsk.inArchive || k !== 'keep')
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {pdfImageAsk.inArchive ? ARCHIVE_ORIGINAL_LABELS[k] : ORIGINAL_LABELS[k]}
+                  </option>
+                ))}
+            </select>
+            <button
+              className="btn btn--primary btn--xs"
+              onClick={() => {
+                void window.api.jobs.pdfToImages(product.id, pdfImageAsk.target, pdfImageAsk.original).then(reload);
+                setPdfImageAsk(null);
+              }}
+            >
+              {t('画像にする')}
+            </button>
+            <button className="btn btn--xs btn--ghost" onClick={() => setPdfImageAsk(null)}>
               {t('やめる')}
             </button>
           </div>

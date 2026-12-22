@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FlacOriginal, JobRow, PostProcessSettings, ToolStatus, ArchiveHandling, ArchiveWorkType, PdfStripType } from '@shared/types';
 import { decideStorage, hasExecutable, STORE_EXTS, archiveWorkType, pdfStripType } from '@shared/storagePolicy';
-import { planLossyOnly, planPdfStrip } from '@shared/contentRules';
+import { planLossyOnly, planPdfStrip, planPdfToImages } from '@shared/contentRules';
 import { ARCHIVE_WORK_TYPES, PDF_STRIP_TYPES } from '@shared/types';
 import type { Repo } from '../db/repo';
 import {
@@ -48,6 +48,7 @@ const KEYS = {
   autoFlac: 'post.autoFlac',
   lossyOnly: 'post.lossyOnly',
   stripPdfTypes: 'post.stripPdfTypes',
+  pdfToImageTypes: 'post.pdfToImageTypes',
   archiveHandling: 'post.archiveHandling',
   flacMinBytes: 'post.flacMinBytes',
   flacOriginal: 'post.flacOriginal',
@@ -82,6 +83,8 @@ export interface JobRunnerOptions {
   workDir: string;
   /** 同梱ツールの置き場所（設定画面から入れたもの） */
   toolsDir?: string;
+  /** PDF をページごとの画像にして outDir に置く（media/pdfToImages.ts）。戻り値はページ数 */
+  pdfToImages?: (pdf: string, outDir: string, opts: { signal: AbortSignal; onProgress: (page: number, total: number) => void }) => Promise<number>;
 }
 
 export interface ExtractOptions {
@@ -193,6 +196,9 @@ export class JobRunner {
       stripPdfTypes: readJson<string[]>(r.getSetting(KEYS.stripPdfTypes), []).filter((x): x is PdfStripType =>
         PDF_STRIP_TYPES.includes(x as PdfStripType)
       ),
+      pdfToImageTypes: readJson<string[]>(r.getSetting(KEYS.pdfToImageTypes), []).filter((x): x is PdfStripType =>
+        PDF_STRIP_TYPES.includes(x as PdfStripType)
+      ),
       // 既定は圧縮したまま持つ（展開せずに読める。ファイル数が数百〜数千になるものを散らかさない）
       archiveHandling: Object.fromEntries(
         ARCHIVE_WORK_TYPES.map((w) => {
@@ -220,6 +226,7 @@ export class JobRunner {
     bool(KEYS.autoFlac, next.autoFlac);
     bool(KEYS.lossyOnly, next.lossyOnly);
     if (next.stripPdfTypes !== undefined) r.setSetting(KEYS.stripPdfTypes, JSON.stringify(next.stripPdfTypes));
+    if (next.pdfToImageTypes !== undefined) r.setSetting(KEYS.pdfToImageTypes, JSON.stringify(next.pdfToImageTypes));
     if (next.archiveHandling !== undefined) {
       r.setSetting(KEYS.archiveHandling, JSON.stringify({ ...this.settings().archiveHandling, ...next.archiveHandling }));
     }
@@ -505,6 +512,23 @@ export class JobRunner {
     return id;
   }
 
+  /**
+   * PDF しか入っていない作品の PDF を、ページごとの画像にする（`本編.pdf` → `本編/001.png` …）。
+   * アーカイブなら zip を作り直し、PDF がそのまま置いてあるなら画像の zip に置き換える。
+   */
+  enqueuePdfToImages(productRef: number | null, target: string, original?: FlacOriginal, auto = false): number {
+    const id = this.opts.repo.addJob({
+      productRef,
+      kind: 'pdfimage',
+      source: target,
+      auto,
+      options: { original: original ?? this.settings().flacOriginal }
+    });
+    this.notify(true);
+    this.pump();
+    return id;
+  }
+
   enqueueLossyOnly(productRef: number | null, target: string, original?: FlacOriginal, auto = false, thenFlac = false): number {
     const id = this.opts.repo.addJob({
       productRef,
@@ -534,6 +558,13 @@ export class JobRunner {
     if (!product) return;
     // 解凍するだけの exe（自己解凍書庫）も、zip と同じく書庫として扱う
     await this.detectSelfExtracting(productRef);
+    const wantedPdfType = pdfStripType(product);
+    const autoPdfImages = !!wantedPdfType && s.pdfToImageTypes.includes(wantedPdfType) && !!this.tools().sevenZip;
+    // PDF がそのまま（zip に入らずに）置いてある作品。ほかのファイルがあるときは、画像の写しかもしれないので触らない
+    const present = this.opts.repo.localFiles(productRef).filter((f) => !f.missingAt);
+    if (autoPdfImages && present.every((f) => /\.pdf$/i.test(f.path))) {
+      for (const f of present) this.enqueuePdfToImages(productRef, f.path, s.flacOriginal, true);
+    }
     for (const f of this.opts.repo.localFiles(productRef)) {
       if (f.missingAt || !isArchiveFile(f.path)) continue;
       if (this.opts.repo.extractedFrom(f.path)) continue;
@@ -565,6 +596,10 @@ export class JobRunner {
           planPdfStrip(files.map((e) => ({ path: e.path, size: e.size }))).remove.length > 0
         ) {
           this.enqueueStripPdf(productRef, f.path, s.flacOriginal, true);
+        }
+        // PDF しか入っていないなら、ページごとの画像にする（設定しだい）
+        if (autoPdfImages && planPdfToImages(files.map((e) => ({ path: e.path, size: e.size }))).length > 0) {
+          this.enqueuePdfToImages(productRef, f.path, s.flacOriginal, true);
         }
         // その種別を「展開して使う」にしているなら、作り直し・FLAC 化がすべて済んでから展開する
         if (s.archiveHandling[archiveWorkType(product)] !== 'archive') this.extractAfter.add(productRef);
@@ -686,6 +721,7 @@ export class JobRunner {
       else if (job.kind === 'extract') await this.runExtract(job, controller.signal);
       else if (job.kind === 'lossy') await this.runPrune(job, controller.signal, LOSSY_RULE);
       else if (job.kind === 'pdf') await this.runPrune(job, controller.signal, PDF_RULE);
+      else if (job.kind === 'pdfimage') await this.runPdfToImages(job, controller.signal);
       else if (job.kind === 'sfxzip') await this.runSfxToZip(job, controller.signal);
       else if (isArchiveFile(job.source)) await this.runFlacArchive(job, controller.signal);
       else await this.runFlacFolder(job, controller.signal);
@@ -1204,6 +1240,144 @@ export class JobRunner {
     }
   }
 
+  // ── PDF をページごとの画像にする ──────────────────────────
+  private async runPdfToImages(job: JobRow & { options: unknown }, signal: AbortSignal): Promise<void> {
+    const original = this.originalOf(job);
+    const target = job.source;
+    if (!(await exists(target))) throw new Error(t('対象が見つかりません（移動・削除された可能性があります）。'));
+
+    const finish = (count: number, pages: number, beforeBytes: number, afterBytes: number, archive?: string): void => {
+      this.opts.repo.updateJob(job.id, {
+        state: 'done',
+        progress: 1,
+        result: { converted: count, beforeBytes, afterBytes, archive },
+        message: t('PDF {count} 件を {pages} ページの画像にしました（{before} MB → {after} MB）', {
+          count,
+          pages,
+          before: (beforeBytes / 1024 ** 2).toFixed(0),
+          after: (afterBytes / 1024 ** 2).toFixed(0)
+        })
+      });
+      this.opts.onLocalFilesChanged(job.productRef);
+    };
+    const nothing = (): void =>
+      this.opts.repo.updateJob(job.id, { state: 'done', progress: 1, message: t('画像にする PDF はありませんでした'), result: { converted: 0 } });
+
+    // 展開したフォルダ: PDF の隣に画像のフォルダを作り、PDF を片付ける
+    if ((await fs.stat(target)).isDirectory()) {
+      const sized = await Promise.all(
+        (await listRelative(target)).map(async (rel) => ({ path: rel, size: (await fs.stat(path.join(target, ...rel.split('/')))).size }))
+      );
+      const pdfs = planPdfToImages(sized);
+      if (pdfs.length === 0) return nothing();
+      const before = (await folderStats(target)).bytes;
+      const pages = await this.convertPdfs(job.id, target, pdfs, signal, 0, 0.98);
+      for (const f of pdfs) {
+        const full = path.join(target, ...f.path.split('/'));
+        if (original === 'delete') await fs.rm(full, { force: true });
+        else await this.opts.trashItem(full);
+      }
+      const after = (await folderStats(target)).bytes;
+      this.opts.repo.updateLocalFileSize(target, after);
+      finish(pdfs.length, pages, before, after);
+      return;
+    }
+
+    const exe = this.tools().sevenZip;
+    if (!exe) throw new Error(t('7-Zip（7z.exe）が見つかりません。設定画面から入れるか、場所を指定してください。'));
+    const inArchive = isArchiveFile(target);
+    const entries = inArchive
+      ? (await listArchiveEntries(target, exe)).entries.filter((e) => !e.isDir).map((e) => ({ path: e.path, size: e.size }))
+      : [{ path: path.basename(target), size: (await fs.stat(target)).size }];
+    const pdfs = planPdfToImages(entries);
+    if (pdfs.length === 0) return nothing();
+    // PDF がそのまま置いてあるとき、隣に同じ名前の zip があると置き換えてしまうので、やめる
+    if (!inArchive && (await exists(path.join(path.dirname(target), `${extractFolderName(target)}.zip`)))) {
+      throw new Error(t('同じ名前の zip がすでにあるため、変換できません。'));
+    }
+    const bytes = entries.reduce((s, e) => s + e.size, 0);
+    const free = this.opts.freeBytes(this.opts.workDir);
+    if (free !== null && free < bytes * 2 + 512 * 1024 * 1024) {
+      throw new Error(
+        t('作業フォルダ（{workDir}）の空きが足りません（必要 {1} GB / 空き {2} GB）。', { workDir: this.opts.workDir, 1: ((bytes * 2) / 1024 ** 3).toFixed(1), 2: (free / 1024 ** 3).toFixed(1) })
+      );
+    }
+    const jobDir = path.join(this.opts.workDir, `job-${job.id}`);
+    const src = path.join(jobDir, 'src');
+    await fs.rm(jobDir, { recursive: true, force: true });
+    await fs.mkdir(src, { recursive: true });
+    try {
+      // 1. 作業フォルダに取り出す（0〜10%）
+      if (inArchive) {
+        await extractArchive(exe, target, src, { signal, onProgress: (f) => this.progress(job.id, f * 0.1, t('展開中')) });
+        const extracted = await listRelative(src);
+        if (extracted.length !== entries.length) {
+          throw new Error(t('取り出したファイルの数が合いません（{length} 件のはずが {length2} 件）。元のアーカイブはそのままです。', { length: entries.length, length2: extracted.length }));
+        }
+      } else {
+        await fs.copyFile(target, path.join(src, path.basename(target)));
+      }
+      // 2. 画像にして、作業フォルダの PDF を消す（10〜85%）
+      const pages = await this.convertPdfs(job.id, src, pdfs, signal, 0.1, 0.75);
+      for (const f of pdfs) await fs.rm(path.join(src, ...f.path.split('/')));
+      // 3. zip を作り直して差し替え（85〜100%）
+      const { finalPath, newSize, archiveSize } = await this.repack(job, target, jobDir, src, exe, original, signal, 0.85, 'pdfimage');
+      finish(pdfs.length, pages, archiveSize, newSize, finalPath);
+    } finally {
+      await fs.rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * root の中の PDF を、隣の同じ名前のフォルダに画像で書き出す。PDF には触らない。
+   * 作業用の名前で作り、全部できてから名前を変える（途中でやめたら何も残さない）。
+   * @returns 書き出したページ数
+   */
+  private async convertPdfs(
+    jobId: number,
+    root: string,
+    pdfs: Array<{ path: string; size: number }>,
+    signal: AbortSignal,
+    from: number,
+    span: number
+  ): Promise<number> {
+    const convert = this.opts.pdfToImages;
+    if (!convert) throw new Error('pdfToImages is not available');
+    const totalBytes = pdfs.reduce((s, f) => s + f.size, 0) || 1;
+    const made: Array<{ temp: string; folder: string }> = [];
+    let pages = 0;
+    let doneBytes = 0;
+    try {
+      for (const [i, f] of pdfs.entries()) {
+        const full = path.join(root, ...f.path.split('/'));
+        const folder = imageFolderOf(full);
+        const temp = path.join(path.dirname(full), `pdf-${jobId}-${i}.converting`);
+        await fs.rm(temp, { recursive: true, force: true });
+        await fs.mkdir(temp);
+        made.push({ temp, folder });
+        pages += await convert(full, temp, {
+          signal,
+          onProgress: (page, count) =>
+            this.progress(
+              jobId,
+              from + ((doneBytes + (f.size * page) / count) / totalBytes) * span,
+              t('PDF を画像に変換中（{0}/{1} 件・{2}/{3} ページ）', { 0: i + 1, 1: pdfs.length, 2: page, 3: count })
+            )
+        });
+        doneBytes += f.size;
+      }
+      if (signal.aborted) throw new Error(t('中止しました'));
+      for (const m of made) {
+        const dest = await uniqueDir(m.folder);
+        await retryTransient(() => fs.rename(m.temp, dest));
+      }
+    } catch (err) {
+      for (const m of made) await fs.rm(m.temp, { recursive: true, force: true }).catch(() => undefined);
+      throw err;
+    }
+    return pages;
+  }
+
   private finishPrune(job: JobRow, rule: PruneRule, removed: number, kept: number, beforeBytes: number, afterBytes: number, archive?: string): void {
     this.opts.repo.updateJob(job.id, {
       state: 'done',
@@ -1240,6 +1414,12 @@ export class JobRunner {
     });
     this.opts.onLocalFilesChanged(job.productRef);
   }
+}
+
+/** PDF の画像を入れるフォルダ（PDF と同じ名前。Windows はフォルダ名の末尾の空白と点を扱えないので落とす） */
+function imageFolderOf(pdf: string): string {
+  const name = path.basename(pdf, path.extname(pdf)).replace(/[\s.]+$/, '');
+  return path.join(path.dirname(pdf), name || 'PDF');
 }
 
 /** 分割アーカイブなら、同じ組の全ファイル（単体ならそれ自身） */

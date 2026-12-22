@@ -622,6 +622,8 @@ export interface PostProcessSettings {
   lossyOnly: boolean;
   /** 画像と同じ内容の PDF（スマホ向けなど）を、ダウンロード後に消して zip を作り直す種別（同人の CG・マンガだけ。既定: なし） */
   stripPdfTypes: PdfStripType[];
+  /** PDF しか入っていない作品の PDF を、ダウンロード後にページごとの画像にする種別（同人の CG・マンガだけ。既定: なし） */
+  pdfToImageTypes: PdfStripType[];
   /** 圧縮したまま持つ種別ごとの、ダウンロード後の扱い（既定: すべて圧縮のまま） */
   archiveHandling: Record<ArchiveWorkType, ArchiveHandling>;
   /** 自動変換の対象にする WAV の合計サイズの下限（バイト） */
@@ -689,7 +691,8 @@ export interface InstalledToolInfo {
 
 /** lossy: MP3 などがある WAV / FLAC を消して軽くする */
 /** sfxzip: 解凍するだけの exe（自己解凍書庫）を zip に置き換える */
-export type JobKind = 'extract' | 'flac' | 'move' | 'lossy' | 'pdf' | 'sfxzip';
+/** pdfimage: PDF しか入っていない作品の PDF を、ページごとの画像にする */
+export type JobKind = 'extract' | 'flac' | 'move' | 'lossy' | 'pdf' | 'pdfimage' | 'sfxzip';
 export type JobState = 'queued' | 'running' | 'done' | 'error' | 'canceled';
 
 /** 展開・FLAC変換のキュー1行 */
@@ -783,6 +786,8 @@ export interface ContentIndex {
   lossyOnly: Array<{ container: string; inArchive: boolean; count: number; bytes: number; kept: number }>;
   /** 画像と同じ内容の PDF（スマホ向けなど）を消せるもの。names は消す PDF の名前 */
   pdfStrip: Array<{ container: string; inArchive: boolean; count: number; bytes: number; names: string[] }>;
+  /** PDF しか入っておらず、画像にできるもの。container は PDF そのもののこともある（そのときも zip にまとめるので inArchive は true） */
+  pdfImages: Array<{ container: string; inArchive: boolean; count: number; bytes: number; names: string[] }>;
   /** WAV の合計（FLAC 変換の判断用） */
   wavBytes: number;
   wavCount: number;

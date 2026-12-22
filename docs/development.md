@@ -59,7 +59,7 @@ docs/         機能ドキュメント（docs/spec/ に仕様）
 | `node tools/test-dlsite-purchase.mjs` / `test-dlsite-store.mjs` / `test-dlsite-map.mjs` / `test-store-parse.mjs` | サイト応答の解析（リポジトリ内で生成する固定サンプル） |
 | `node tools/test-statusbar.mjs` | ステータスバーを描画し、ダウンロード・後処理の失敗件数を検証 |
 | `npx electron tools/test-credentials.js` | ID/PW の保存（使い捨てのデータフォルダで） |
-| `npx electron tools/test-postprocess.js` | 展開・FLAC・MP3 だけ残す・PDF を消す・アーカイブの直読み・ツールの取得（本物の 7-Zip / ffmpeg を使う） |
+| `npx electron tools/test-postprocess.js` | 展開・FLAC・MP3 だけ残す・PDF を消す・PDF を画像にする（`npm run build` が先に要る）・アーカイブの直読み・ツールの取得（本物の 7-Zip / ffmpeg を使う） |
 | `npx electron tools/test-library-local.js` | 中身の作り置き・手元の状態・紐付け候補・並べ替え・ファイルの移動・ダウンロードのキュー・DB の立て直し |
 
 通常テストは、使い捨てのデータフォルダと生成したアーカイブだけを使い、ふだんのデータや作品ファイルには触りません。`--encoding-only` は文字コード別の生成 ZIP だけを短時間で検証します。

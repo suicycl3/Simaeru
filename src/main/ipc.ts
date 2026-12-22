@@ -29,6 +29,7 @@ import { registerSyncIpc } from './ipc/sync';
 import { registerTiersIpc } from './ipc/tiers';
 import { registerToolsIpc } from './ipc/tools';
 import { registerViewerIpc } from './ipc/viewer';
+import { pdfToImages } from './media/pdfToImages';
 import { JobRunner } from './jobs/jobRunner';
 import { MetaCrawler } from './meta/metaCrawler';
 import { McpService } from './mcp/mcpServer';
@@ -100,7 +101,8 @@ export function registerIpc({
     trashItem: (p2) => shell.trashItem(p2),
     freeBytes,
     workDir,
-    toolsDir
+    toolsDir,
+    pdfToImages
   });
   // 解凍するだけの exe（自己解凍書庫）を台帳から覚え直し、まだ調べていないものは画面が落ち着いてから裏で調べる
   jobs.restoreSelfExtracting();

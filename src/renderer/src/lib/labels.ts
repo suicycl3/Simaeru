@@ -8,6 +8,7 @@ export const JOB_LABELS: Record<JobKind, string> = {
   move: t('移動'),
   lossy: t('MP3だけ残す'),
   pdf: t('PDFを消す'),
+  pdfimage: t('PDFを画像にする'),
   sfxzip: t('exe を zip に')
 };
 

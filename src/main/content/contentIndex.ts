@@ -11,7 +11,9 @@ import {
   isTextVariant,
   naturalCompare,
   planLossyOnly,
+  MIN_IMAGES,
   planPdfStrip,
+  planPdfToImages,
   scriptFolderDepths,
   versionTags,
   type FileFact
@@ -228,10 +230,18 @@ export async function buildContentIndex(
   const archives: ContentIndex['archives'] = [];
   const lossyOnly: ContentIndex['lossyOnly'] = [];
   const pdfStrip: ContentIndex['pdfStrip'] = [];
+  const pdfImages: ContentIndex['pdfImages'] = [];
+  const addPdfImages = (container: string, inArchive: boolean, files: Array<{ path: string; size: number }>): void => {
+    const pdfs = planPdfToImages(files);
+    if (pdfs.length > 0) {
+      pdfImages.push({ container, inArchive, count: pdfs.length, bytes: pdfs.reduce((s, f) => s + f.size, 0), names: pdfs.map((f) => f.path) });
+    }
+  };
   const addLossy = (container: string, inArchive: boolean, facts: FileFact[]): void => {
     const plan = planLossyOnly(facts.filter((f) => !f.isDir).map((f) => ({ path: f.rel, size: f.size })));
     if (plan.remove.length > 0) lossyOnly.push({ container, inArchive, count: plan.remove.length, bytes: plan.removeBytes, kept: plan.kept.length });
     const pdf = planPdfStrip(facts.filter((f) => !f.isDir).map((f) => ({ path: f.rel, size: f.size })));
+    addPdfImages(container, inArchive, facts.filter((f) => !f.isDir).map((f) => ({ path: f.rel, size: f.size })));
     if (pdf.remove.length > 0) {
       pdfStrip.push({ container, inArchive, count: pdf.remove.length, bytes: pdf.removeBytes, names: pdf.remove.map((r) => r.path) });
     }
@@ -290,6 +300,7 @@ export async function buildContentIndex(
     // 単体のファイル（PDF や mp4 をそのまま落とした作品）
     sources.push({ path: file.path, kind: 'file' });
     const dir = path.dirname(file.path);
+    addPdfImages(file.path, true, [{ path: path.basename(file.path), size: stat.size }]);
     collect(sink, [{ rel: path.basename(file.path), size: stat.size, isDir: false }], dir, false, (rel) =>
       fileUrl(path.join(dir, rel))
     );
@@ -322,6 +333,8 @@ export async function buildContentIndex(
     archives,
     lossyOnly,
     pdfStrip,
+    // 別のファイルに画像や音声があるなら、PDF だけの作品ではない
+    pdfImages: sink.images.length < MIN_IMAGES && sink.audio.length === 0 && sink.videos.length === 0 ? pdfImages : [],
     audioGroups: groupAudio(sink.audio),
     documents: sortEntries(sink.documents),
     subtitles: sortEntries(sink.subtitles),

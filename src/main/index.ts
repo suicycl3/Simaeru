@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron'
 import { APP_NAME } from '@shared/appInfo';
 import { installLogCapture } from './log';
 import { closeAllPopups } from './viewer/popups';
+import { onlyPdfWindowsLeft } from './media/pdfToImages';
 import { resolveUserDataDir } from './userData';
 import { closeDatabase, openDatabase } from './db/database';
 import { applyPendingRestore } from './db/backup';
@@ -116,6 +117,10 @@ function createWindow(): void {
   // 本体を閉じたら（タスクトレイに格納したときも）、ビューアのポップアップもまとめて閉じる（本体の無いまま残らないように）
   mainWindow.on('close', () => closeAllPopups());
   attachCloseBehavior?.(mainWindow);
+  // PDF を画像にする隠しウィンドウだけが残ると window-all-closed が来ないので、ここで終わらせる
+  mainWindow.on('closed', () => {
+    if (process.platform !== 'darwin' && onlyPdfWindowsLeft()) app.quit();
+  });
 
   // アプリの画面以外へは移らせない（ドロップしたファイルなどに preload の API を渡さない）。
   // 新しい窓は http(s) だけ既定のブラウザで開く

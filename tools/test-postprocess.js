@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
-const { app, BrowserWindow, net, protocol, session } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, net, protocol, session } = require('electron');
 const esbuild = require('esbuild');
 
 const root = path.join(__dirname, '..');
@@ -38,6 +38,10 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'postprocess-test-'));
 app.setPath('userData', path.join(work, 'userData'));
 // ダウンロード用の窓を閉じたときにアプリごと終わらないようにする（既定では最後の窓で終了する）
 app.on('window-all-closed', () => undefined);
+// PDF を画像にする隠しウィンドウは、アプリの画面と同じ preload を読む（言語を同期で取りに来る）
+ipcMain.on('app:langSync', (e) => {
+  e.returnValue = 'ja';
+});
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'mylib', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
@@ -71,6 +75,40 @@ const ffmpeg = (args) => {
   if (result.error || result.status !== 0) throw new Error(`ffmpeg fixture: ${result.error ?? result.stderr?.toString()}`);
   return result;
 };
+
+/** 1 ページに画像 1 枚の PDF を手で作る（マンガの PDF と同じ形）。images: [{ width, height, data, jpeg?, color? }] */
+function makeImagePdf(file, images) {
+  const chunks = [Buffer.from('%PDF-1.5\n')];
+  const offsets = [];
+  const add = (...parts) => {
+    offsets.push(chunks.reduce((s, c) => s + c.length, 0));
+    chunks.push(Buffer.from(`${offsets.length} 0 obj\n`), ...parts.map((p) => Buffer.from(p)), Buffer.from('\nendobj\n'));
+  };
+  add('<</Type/Catalog/Pages 2 0 R>>');
+  add(`<</Type/Pages/Count ${images.length}/Kids[${images.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
+  images.forEach((im, i) => {
+    // 600dpi 相当。端数を 2 桁に丸める（実物の PDF と同じく、ページの大きさと画素数がぴったりは合わない）
+    const w = ((im.width * 72) / 600).toFixed(2);
+    const h = ((im.height * 72) / 600).toFixed(2);
+    const content = `q ${w} 0 0 ${h} 0 0 cm /Im Do Q`;
+    const n = 3 + i * 3;
+    add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Contents ${n + 1} 0 R/Resources<</XObject<</Im ${n + 2} 0 R>>>>>>`);
+    add(`<</Length ${content.length}>>stream\n${content}\nendstream`);
+    const data = im.jpeg ? im.data : zlib.deflateSync(im.data);
+    add(
+      `<</Type/XObject/Subtype/Image/Width ${im.width}/Height ${im.height}/BitsPerComponent 8/ColorSpace/${im.color ? 'DeviceRGB' : 'DeviceGray'}/Filter/${im.jpeg ? 'DCTDecode' : 'FlateDecode'}/Length ${data.length}>>stream\n`,
+      data,
+      '\nendstream'
+    );
+  });
+  const xref = chunks.reduce((s, c) => s + c.length, 0);
+  chunks.push(
+    Buffer.from(
+      `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${offsets.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`
+    )
+  );
+  fs.writeFileSync(file, Buffer.concat(chunks));
+}
 
 /** 無圧縮の zip を手で作る（zip slip の試験用に、7-Zip では作れない名前も入れられる） */
 function makeStoredZip(file, entries, flags = 0x800) {
@@ -122,6 +160,7 @@ app.whenReady().then(async () => {
     const { readZipIndex } = build('src/main/archive/zipReader.ts', 'zipReader.cjs');
     const { BandwidthThrottle } = build('src/main/download/throttle.ts', 'throttle.cjs');
     const { ToolInstaller, extractZip } = build('src/main/tools/toolInstaller.ts', 'toolInstaller.cjs');
+    const { pdfToImages } = build('src/main/media/pdfToImages.ts', 'pdfToImages.cjs');
     const { readInstalledPrograms } = build('src/main/install/installService.ts', 'installService.cjs');
 
     const { db } = openDatabase(path.join(work, 'userData'));
@@ -153,7 +192,8 @@ app.whenReady().then(async () => {
       },
       freeBytes: () => null,
       workDir: path.join(work, 'work'),
-      toolsDir: path.join(work, 'tools')
+      toolsDir: path.join(work, 'tools'),
+      pdfToImages
     });
     runner.start();
     const tools = runner.tools();
@@ -431,6 +471,103 @@ app.whenReady().then(async () => {
       check('展開したフォルダが台帳に載り、PDF は入っていない', !!folder && fs.existsSync(path.join(folder.path, '本編', '001.jpg')) && !fs.existsSync(path.join(folder.path, 'スマホ版', 'CG集.pdf')), folder);
       check('「削除する」なら zip は消える', !fs.existsSync(ezip) && !repo.localFiles(eid).some((f) => f.path === ezip), repo.localFiles(eid).map((f) => f.path));
       runner.saveSettings({ stripPdfTypes: [], archiveHandling: { cg: 'archive', voice: 'archive' } });
+    }
+
+    log('\n== PDF しか入っていない作品を、ページごとの画像にする ==');
+    if (!fs.existsSync(path.join(root, 'out', 'renderer', 'index.html'))) throw new Error('out/ がありません。先に npm run build を実行してください');
+    {
+      const src = path.join(work, 'pdfimg-src');
+      const inner = path.join(src, '作品');
+      fs.mkdirSync(inner, { recursive: true });
+      // 乱数の画像: 1 画素でもずれたり、ぼけたりすれば分かる
+      const gray = { width: 430, height: 607, data: crypto.randomBytes(430 * 607) };
+      const color = { width: 859, height: 607, color: true, data: crypto.randomBytes(859 * 607 * 3) };
+      makeImagePdf(path.join(inner, '本編.pdf'), [color, gray, gray]);
+      makeImagePdf(path.join(inner, '別版.pdf'), [gray]);
+      fs.writeFileSync(path.join(inner, 'readme.txt'), 'readme');
+      const dir = path.join(work, 'lib', 'PDFIMG');
+      fs.mkdirSync(dir, { recursive: true });
+      const zipTo = (name) => {
+        const zip = path.join(dir, `${name}.zip`);
+        spawnSync(tools.sevenZip, ['a', '-tzip', '-mx=1', zip, '*'], { cwd: src, windowsHide: true });
+        return zip;
+      };
+      const samePixels = (png, im) => {
+        const img = nativeImage.createFromBuffer(png);
+        const { width, height } = img.getSize();
+        if (width !== im.width || height !== im.height) return `${width}x${height}`;
+        const bgra = img.toBitmap();
+        for (let i = 0; i < width * height; i++) {
+          const want = im.color ? [im.data[i * 3 + 2], im.data[i * 3 + 1], im.data[i * 3]] : [im.data[i], im.data[i], im.data[i]];
+          if (bgra[i * 4] !== want[0] || bgra[i * 4 + 1] !== want[1] || bgra[i * 4 + 2] !== want[2]) return `画素 ${i}`;
+        }
+        return true;
+      };
+
+      const pid = addProduct('RJPDFIMG', 'manga');
+      const zip = zipTo('RJPDFIMG');
+      repo.addLocalFile({ productRef: pid, path: zip, sizeBytes: fs.statSync(zip).size, kind: 'archive', source: 'download' });
+      const index = await buildContentIndex(pid, repo.localFiles(pid), tools.sevenZip, () => null);
+      check('見取り図に「画像にできる PDF」が出る', index.pdfImages.length === 1 && index.pdfImages[0].count === 2 && index.pdfStrip.length === 0, index.pdfImages);
+      const job = await jobDone(runner.enqueuePdfToImages(pid, zip, 'delete'));
+      check('変換が完了する', job.state === 'done' && job.result?.converted === 2, job.error ?? job.result);
+      const names = (await readZipIndex(zip)).entries.filter((e) => !e.isDir).map((e) => e.name).sort();
+      check('PDF がページごとの PNG になり、ほかのファイルは残る', JSON.stringify(names) === JSON.stringify(['作品/readme.txt', '作品/別版/001.png', '作品/本編/001.png', '作品/本編/002.png', '作品/本編/003.png'].sort()), names);
+      const outDir2 = path.join(work, 'pdfimg-out');
+      spawnSync(tools.sevenZip, ['x', '-y', `-o${outDir2}`, zip], { windowsHide: true });
+      const p1 = samePixels(fs.readFileSync(path.join(outDir2, '作品', '本編', '001.png')), color);
+      const p2 = samePixels(fs.readFileSync(path.join(outDir2, '作品', '本編', '002.png')), gray);
+      check('元の画素数のまま、1 画素も変わらない（カラー・グレー）', p1 === true && p2 === true, [p1, p2]);
+      const after = await buildContentIndex(pid, repo.localFiles(pid), tools.sevenZip, () => null);
+      check('画像として並び、画像にできる PDF は残っていない', after.images.length === 4 && after.pdfImages.length === 0, [after.images.length, after.pdfImages]);
+
+      // JPEG の PDF は JPEG で書き出す
+      const jpegDir = path.join(work, 'pdfimg-jpeg');
+      fs.mkdirSync(jpegDir);
+      const flat = nativeImage.createFromBitmap(Buffer.alloc(200 * 300 * 4, 128), { width: 200, height: 300 }).toJPEG(90);
+      makeImagePdf(path.join(jpegDir, 'a.pdf'), [{ width: 200, height: 300, color: true, jpeg: true, data: flat }]);
+      await pdfToImages(path.join(jpegDir, 'a.pdf'), jpegDir, { signal: new AbortController().signal, onProgress: () => undefined });
+      const jpg = nativeImage.createFromPath(path.join(jpegDir, '001.jpg')).getSize();
+      check('JPEG の画像が入った PDF は、元の大きさの JPEG になる', jpg.width === 200 && jpg.height === 300, jpg);
+
+      // 壊れた PDF・中止: 元のファイルはそのまま
+      const brokenId = addProduct('RJPDFBROKEN', 'manga');
+      const broken = path.join(dir, 'RJPDFBROKEN.pdf');
+      fs.writeFileSync(broken, Buffer.alloc(5000, 65));
+      repo.addLocalFile({ productRef: brokenId, path: broken, sizeBytes: 5000, kind: 'file', source: 'download' });
+      const bad = await jobDone(runner.enqueuePdfToImages(brokenId, broken, 'delete'));
+      check('壊れた PDF は失敗にして、元のファイルを残す', bad.state === 'error' && fs.statSync(broken).size === 5000 && !fs.existsSync(path.join(dir, 'RJPDFBROKEN.zip')), bad);
+      const stopId = runner.enqueuePdfToImages(pid, path.join(inner, '本編.pdf'), 'delete');
+      await waitFor(() => repo.getJob(stopId).state === 'running', 10000, '変換の開始');
+      runner.cancel(stopId);
+      const stopped = await jobDone(stopId);
+      check('途中で中止でき、元のファイルは残る', stopped.state === 'canceled' && fs.existsSync(path.join(inner, '本編.pdf')), stopped);
+
+      // 自動: PDF がそのまま置いてある作品は、同じ名前の zip に置き換える
+      const aid = addProduct('RJPDFBARE', 'manga');
+      const bare = path.join(dir, 'RJPDFBARE.pdf');
+      fs.copyFileSync(path.join(inner, '別版.pdf'), bare);
+      repo.addLocalFile({ productRef: aid, path: bare, sizeBytes: 1, kind: 'file', source: 'download' });
+      await runner.onDownloadFinished(aid);
+      check('既定では自動で変換しない', repo.jobsForProduct(aid).length === 0, repo.jobsForProduct(aid));
+      runner.saveSettings({ pdfToImageTypes: ['manga'], flacOriginal: 'delete' });
+      await runner.onDownloadFinished(aid);
+      const auto = repo.jobsForProduct(aid);
+      const autoDone = auto.length === 1 ? await jobDone(auto[0].id) : null;
+      const bareZip = path.join(dir, 'RJPDFBARE.zip');
+      const bareNames = fs.existsSync(bareZip) ? (await readZipIndex(bareZip)).entries.filter((e) => !e.isDir).map((e) => e.name) : [];
+      check('zip に入っていない PDF は、画像の zip に置き換わる', autoDone?.state === 'done' && bareNames.join() === 'RJPDFBARE/001.png' && !fs.existsSync(bare) && repo.localFiles(aid).map((f) => f.path).join() === bareZip, [autoDone?.error, bareNames, repo.localFiles(aid)]);
+      runner.saveSettings({ pdfToImageTypes: [], flacOriginal: 'trash' });
+
+      // 展開したフォルダ
+      const fid = addProduct('RJPDFFOLDER', 'manga');
+      const folder = path.join(dir, 'RJPDFFOLDER');
+      fs.cpSync(src, folder, { recursive: true });
+      repo.addLocalFile({ productRef: fid, path: folder, sizeBytes: 1, kind: 'folder', source: 'extract' });
+      const fj = await jobDone(runner.enqueuePdfToImages(fid, folder, 'trash'));
+      const left = fs.readdirSync(path.join(folder, '作品')).sort();
+      check('展開したフォルダでは、PDF の隣に画像のフォルダができ、PDF はごみ箱へ', fj.state === 'done' && JSON.stringify(left) === JSON.stringify(['readme.txt', '別版', '本編'].sort()) && trashed.some((p) => p.endsWith('本編.pdf')), [fj.error, left]);
+      check('隠しウィンドウを残さない', BrowserWindow.getAllWindows().length === 0, BrowserWindow.getAllWindows().length);
     }
 
     // ── mylib:// でアーカイブから直接読む ──
