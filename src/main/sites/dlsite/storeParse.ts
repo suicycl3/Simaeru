@@ -60,10 +60,10 @@ function stripTags(html: string): string {
   return decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/[ \t　]+/g, ' ').trim();
 }
 
-/** 改行を保った本文向け。<br> と </p> は改行にする */
+/** 改行を保った本文向け。<br> と </p> は改行にする（<br> の直後のソース上の改行は、二重に数えない） */
 function stripTagsKeepBreaks(html: string): string {
   const text = html
-    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<br\s*\/?>[ \t]*(?:\r?\n)?/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
     .replace(/<\/div>/gi, '\n')
     .replace(/<[^>]+>/g, '');
@@ -93,14 +93,67 @@ function cellValues(td: string): string[] {
   return text ? [text] : [];
 }
 
+interface Row {
+  label: string;
+  /** 値の欄の HTML */
+  cell: string;
+}
+
+/** 正規表現の1つ目を見出し、2つ目を値の欄として取り出す */
+function rowsOf(html: string, pattern: RegExp): Row[] {
+  return [...html.matchAll(pattern)].map((m) => ({ label: stripTags(m[1]), cell: m[2] }));
+}
+
+const DT_DD = /<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g;
+
+/** 作品内容。新しいページは見出しと本文を section.c-productContent ごとに分けて並べる */
+function descriptionOf(html: string): string | null {
+  const sections = [...html.matchAll(/<section[^>]*class="c-productContent"[^>]*>([\s\S]*?)<\/section>/g)]
+    .map((m) => stripTagsKeepBreaks(m[1]))
+    .filter(Boolean);
+  if (sections.length) return sections.join('\n\n');
+
+  const old =
+    html.match(/<div[^>]*itemprop="description"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/)?.[1] ??
+    html.match(/<div[^>]*itemprop="description"[^>]*>([\s\S]*?)<div id="work_/)?.[1];
+  const text = old ? stripTagsKeepBreaks(old) : '';
+  if (text) return text;
+
+  // 作品ページの構造が変わっていても、meta description なら残っていることが多い
+  const m = html.match(/<meta name="description" content="([^"]*)"/);
+  return m ? decodeEntities(m[1]).trim() || null : null;
+}
+
+/** 販売日・スタッフ・ジャンルなどの一覧 */
+function outlineRows(html: string): Row[] {
+  const list = html.match(/<dl[^>]*class="[^"]*c-productInfoPc__list--outline[^"]*"[^>]*>([\s\S]*?)<\/dl>/)?.[1];
+  if (list) return rowsOf(list, DT_DD);
+  const table = html.match(/<table[^>]*id="work_outline"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? '';
+  return rowsOf(table, /<tr>\s*<th>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/g);
+}
+
+/** 「作品情報/動作環境」。PCゲーム(pro/soft)はファイル容量もここに入っている */
+function specRows(html: string): Row[] {
+  const block = html.match(
+    /<div[^>]*class="[^"]*c-productSystemRequirements[^"]*"[^>]*>([\s\S]*?)(?=<div[^>]*(?:id="version_up"|id="work_review"|class="p-work__side")|$)/
+  )?.[1];
+  return rowsOf(block ?? html.match(/<dl class="work_spec_list">([\s\S]*?)<\/dl>/)?.[1] ?? '', DT_DD);
+}
+
+/** ジャンル欄には特集ページへのリンクも混ざる（新しいページでは /genres/works?genrekey=…）。タグではないので除く */
+function genreNames(cell: string): string[] {
+  return cellValues(cell.replace(/<a[^>]*href="[^"]*[?&]genrekey=[^"]*"[^>]*>[\s\S]*?<\/a>/g, ''));
+}
+
 /**
- * 作品ページ。要点は2か所:
- *   - 説明文: <div itemprop="description" class="work_parts_container"> …
- *   - 諸元  : <table id="work_outline"> の <th>見出し</th><td>値</td> の並び
+ * 作品ページ。2026年11月ごろにページの作りが変わったので、新旧の両方を読む:
+ *   - 説明文  : 新 <section class="c-productContent"> の並び / 旧 <div itemprop="description">
+ *   - 諸元    : 新 <dl class="… c-productInfoPc__list--outline"> の dt・dd / 旧 <table id="work_outline"> の th・td
+ *   - 動作環境: 新 <div class="… c-productSystemRequirements"> の dt・dd / 旧 <dl class="work_spec_list">
  */
 export function parseDlsiteWorkPage(html: string): DlsiteStoreMeta {
   const meta: DlsiteStoreMeta = {
-    description: null,
+    description: descriptionOf(html),
     creators: [],
     tags: [],
     fileSizeText: null,
@@ -109,60 +162,27 @@ export function parseDlsiteWorkPage(html: string): DlsiteStoreMeta {
     seriesName: null
   };
 
-  const descBlock =
-    html.match(/<div[^>]*itemprop="description"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/)?.[1] ??
-    html.match(/<div[^>]*itemprop="description"[^>]*>([\s\S]*?)<div id="work_/)?.[1] ??
-    null;
-  if (descBlock) {
-    const text = stripTagsKeepBreaks(descBlock);
-    meta.description = text || null;
-  }
-  if (!meta.description) {
-    // 作品ページの構造が変わっていても、meta description なら残っていることが多い
-    const m = html.match(/<meta name="description" content="([^"]*)"/);
-    if (m) meta.description = decodeEntities(m[1]).trim() || null;
-  }
-
-  const table = html.match(/<table[^>]*id="work_outline"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? '';
-  for (const row of table.matchAll(/<tr>\s*<th>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/g)) {
-    const label = stripTags(row[1]);
-    const td = row[2];
-
+  for (const { label, cell } of outlineRows(html)) {
     if (label === '販売日' || label === '発売日') {
-      meta.releasedAt = jpDate(stripTags(td));
-      continue;
-    }
-    if (label === 'ファイル容量') {
-      meta.fileSizeText = stripTags(td).replace(/^合計\s*/, '') || null;
-      continue;
-    }
-    if (label === 'ジャンル') {
-      meta.tags.push(...cellValues(td));
-      continue;
-    }
-    if (label === 'シリーズ名') {
-      meta.seriesName = cellValues(td)[0] ?? null;
-      continue;
-    }
-    if (CREATOR_LABELS.has(label)) {
-      for (const name of cellValues(td)) {
+      meta.releasedAt = jpDate(stripTags(cell));
+    } else if (label === 'ファイル容量') {
+      meta.fileSizeText = stripTags(cell).replace(/^合計\s*/, '') || null;
+    } else if (label === 'ジャンル') {
+      meta.tags.push(...genreNames(cell));
+    } else if (label === 'シリーズ名') {
+      meta.seriesName = cellValues(cell)[0] ?? null;
+    } else if (CREATOR_LABELS.has(label)) {
+      for (const name of cellValues(cell)) {
         meta.creators.push({ role: label, name, id: null });
       }
     }
   }
 
-  // PCゲーム(pro/soft)はファイル容量と動作環境が work_outline ではなく
-  // 「作品情報/動作環境」の dl に入っている。
-  const specList = html.match(/<dl class="work_spec_list">([\s\S]*?)<\/dl>/)?.[1] ?? '';
-  for (const item of specList.matchAll(/<dt>([\s\S]*?)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)) {
-    const label = stripTags(item[1]);
-    const value = stripTags(item[2]);
+  for (const { label, cell } of specRows(html)) {
+    const value = stripTags(cell);
     if (!label || !value) continue;
-    if (label === 'ファイル容量') {
-      meta.fileSizeText = meta.fileSizeText ?? value;
-      continue;
-    }
-    meta.spec.push({ label, value });
+    if (label === 'ファイル容量') meta.fileSizeText = meta.fileSizeText ?? value;
+    else meta.spec.push({ label, value });
   }
 
   meta.tags = [...new Set(meta.tags)];

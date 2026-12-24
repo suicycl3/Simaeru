@@ -19,7 +19,7 @@
 
 ## データベース
 
-- 版は `PRAGMA user_version`。現在 **37**。移行は `src/main/db/schema.ts` の `MIGRATIONS` を順に適用する前方移行だけです。
+- 版は `PRAGMA user_version`。現在 **39**。移行は `src/main/db/schema.ts` の `MIGRATIONS` を順に適用する前方移行だけです。
 - 外部キーは有効（`PRAGMA foreign_keys = ON`）。
 - 真偽値は `INTEGER`（0 / 1）、配列・構造は JSON の `TEXT` です。
 

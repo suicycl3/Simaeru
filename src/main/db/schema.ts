@@ -677,5 +677,14 @@ export const MIGRATIONS: string[] = [
   // v38: 「違う」と外した紐付けの候補（JSON の配列。'種類:名前'）。探し直しても、この作品にはもう出さない
   `
   ALTER TABLE products ADD COLUMN link_candidate_rejected TEXT;
+  `,
+
+  // v39: DLsite の作品ページの作りが変わり（2026年11月ごろ）、声優・ジャンルなどを読めないまま「取得済み」になっていた作品を取り直させる。
+  //      detail_creators が '[]' ＝ページは取れたのにスタッフが1人も読めていない。もともとスタッフ欄の無い作品も混ざるが、1回取り直すだけで害は無い。
+  //      NULL（v31 より前に取った・ページが消えている）は対象にしない。
+  `
+  UPDATE products
+     SET meta_fetched_at = NULL, meta_attempts = 0
+   WHERE site_id = 'dlsite' AND meta_fetched_at IS NOT NULL AND detail_creators = '[]';
   `
 ];

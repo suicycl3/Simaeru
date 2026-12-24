@@ -210,6 +210,21 @@ app.whenReady().then(async () => {
     ]);
     console.log('PASS migration v32: DLsite の作品形式（その他ゲーム・その他・コードのままだったもの）を付け直す');
 
+    // v39: ページの作りが変わってスタッフを読めないまま取得済みになった DLsite の作品だけ取り直す
+    for (const [pid, site, creators] of [
+      ['v39-empty', 'dlsite', '[]'],
+      ['v39-ok', 'dlsite', '[{"role":"声優","name":"A","id":null}]'],
+      ['v39-old', 'dlsite', null],
+      ['v39-dmm', 'dmm', '[]']
+    ]) {
+      repo.upsertProduct({ siteId: site, floorId: site === 'dmm' ? 'doujin' : 'library', productId: pid, title: pid });
+      db.prepare('UPDATE products SET detail_creators = ?, meta_fetched_at = 1 WHERE product_id = ?').run(creators, pid);
+    }
+    db.exec(MIGRATIONS[38]);
+    assert.deepEqual(db.prepare("SELECT product_id FROM products WHERE product_id LIKE 'v39-%' AND meta_fetched_at IS NULL").all().map((r) => r.product_id), ['v39-empty']);
+    db.prepare("DELETE FROM products WHERE product_id LIKE 'v39-%'").run();
+    console.log('PASS migration v39: スタッフを読めないまま取得済みの DLsite の作品だけ取り直す');
+
     // 裏の取得の取り先: FANZA（dmm.co.jp）・DMM（dmm.com）・DLsite に分けて選ぶ
     for (const [pid, site, url] of [
       ['lane-fanza', 'dmm', 'https://www.dmm.co.jp/dc/doujin/-/detail/=/cid=d_1/'],
