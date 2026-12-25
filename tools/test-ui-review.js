@@ -675,6 +675,38 @@ app.whenReady().then(async () => {
     await setViewerPrefs({ autoNextFolder: false });
     await js(`void Object.assign(window.api.content, window.__folderApi)`);
     console.log('PASS UI-28: with the setting on, turning past the ends of a folder continues into the neighbouring folder');
+
+    // 開いているあいだに zip が圧縮し直されたら、窓に戻ったときに確かめ、新しい一覧で開き直す
+    await js(`(() => {
+      const image = (rel, v) => ({ url: 'mylib://img/' + rel + '?v=' + v, relPath: rel, name: rel.split('/').pop(), size: 1, container: 'C:/fixture', inArchive: false });
+      window.__repack = { on: window.api.on, index: window.api.content.index, verify: window.api.content.verify, getState: window.api.content.getState, subs: new Set(), verified: 0,
+        images: [image('book-1.png', 'a'), image('book-2.png', 'a')], next: [image('vol1/new-1.png', 'b'), image('vol2/new-2.png', 'b')] };
+      const on = window.api.on;
+      window.api.on = new Proxy(on, { get: (target, key) => key === 'contentUpdated' ? (cb) => { window.__repack.subs.add(cb); return () => window.__repack.subs.delete(cb); } : target[key] });
+      window.api.content.getState = async () => null;
+      window.api.content.verify = async () => { window.__repack.verified++; };
+      window.api.content.index = async (ref) => ({ ...(await window.__repack.index(ref)), productRef: ref, images: window.__repack.images });
+      window.__repack.emit = () => { const ref = window.__repack.ref; for (const cb of [...window.__repack.subs]) cb({ productRef: ref }); };
+      const files = window.api.files; window.__repack.files = files;
+      window.api.files = async (id) => { window.__repack.ref = id; return files(id); };
+    })()`);
+    await js(`document.querySelector('.card').click()`);
+    await until(`Array.from(document.querySelectorAll('.detail__primary button')).some(b => b.textContent.includes('View images'))`);
+    await js(`Array.from(document.querySelectorAll('.detail__primary button')).find(b => b.textContent.includes('View images')).click()`);
+    await until(`document.querySelector('.viewer__title')?.textContent.includes('book-1')`);
+    await press('PageDown');
+    await js(`window.__repack.emit()`);
+    await wait(200);
+    assert(await js(`document.querySelector('.viewer__title').textContent.includes('book-2')`), '中身が同じなら、読んでいるページのまま');
+    const verified = await js(`window.__repack.verified`);
+    await js(`window.dispatchEvent(new Event('focus')); 0`);
+    await until(`window.__repack.verified > ${verified}`);
+    await js(`window.__repack.images = window.__repack.next; window.__repack.emit()`);
+    await until(`document.querySelector('.viewer__title')?.textContent.includes('new-1')`);
+    assert.equal(await js(`document.querySelectorAll('.viewer__tools select')[0].options.length`), 2, '新しいフォルダ分けになる');
+    await closeFolders();
+    await js(`(() => { const r = window.__repack; window.api.on = r.on; window.api.files = r.files; Object.assign(window.api.content, { index: r.index, verify: r.verify, getState: r.getState }); })()`);
+    console.log('PASS UI-29: when an archive is repacked while the viewer is open, the viewer reopens with the new contents');
     const usage = await js(`window.__usage`);
     assert.deepEqual(usage[0], ['beat', 'view'], `開いたら見ていると知らせる: ${JSON.stringify(usage)}`);
     assert.deepEqual(usage.at(-1), ['end', 'view', true], `閉じたら終わりを知らせる: ${JSON.stringify(usage)}`);

@@ -187,7 +187,7 @@
 | 列 | 型 | 内容 |
 |---|---|---|
 | `product_ref` | INTEGER PK → products | 作品 |
-| `signature` | TEXT NOT NULL | 作り置きの署名（`v5\|<台帳の署名>`）。見取り図の作り方を変えたら版を上げて、古い作り置きを作り直させる |
+| `signature` | TEXT NOT NULL | 作り置きの署名（`v8\|<台帳の署名>`）。見取り図の作り方を変えたら版を上げて、古い作り置きを作り直させる |
 | `index_json` | TEXT NOT NULL | 見取り図（`ContentIndex`） |
 | `install_json` | TEXT NOT NULL | インストールの判定（`InstallAnalysis[]`） |
 | `updated_at` | INTEGER NOT NULL | |
@@ -345,7 +345,7 @@
 
 | キー | 内容 |
 |---|---|
-| `sources` | 読んだ元（`path`・`kind` = `file` / `folder` / `archive`・`error`） |
+| `sources` | 読んだ元（`path`・`kind` = `file` / `folder` / `archive`・`error`・`stamp` = 読んだときの大きさと更新日時。フォルダには無い） |
 | `archives` | アーカイブごとの概要（ファイル数・展開後の大きさ・WAV の数と大きさ・実行ファイルの有無・自前で読めたか） |
 | `audioGroups` | 音声のグループ（フォルダ・版のラベル・トラック） |
 | `documents` / `subtitles` / `images` / `videos` / `books` | 台本・字幕・画像・動画・電子書籍（`url`・`relPath`・`name`・`size`・`container`・`inArchive`） |

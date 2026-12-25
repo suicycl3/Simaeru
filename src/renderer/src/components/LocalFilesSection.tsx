@@ -128,6 +128,13 @@ export default function LocalFilesSection({ product, neeview, onOpenPlayer, onOp
     });
   }, [reload, product.id]);
 
+  // エクスプローラーなどで圧縮し直して戻ってきたら、差し替えに気づけるように確かめ直す（変わっていれば作り直しの知らせが来る）
+  useEffect(() => {
+    const onFocus = (): void => void window.api.content.verify(product.id);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [product.id]);
+
   // 展開やダウンロードで手元のファイルが変わったら読み直す
   useEffect(() => {
     const off = window.api.on.filesChanged((p) => {

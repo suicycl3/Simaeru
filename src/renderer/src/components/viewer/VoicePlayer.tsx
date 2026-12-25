@@ -76,8 +76,11 @@ export default function VoicePlayer({ product, index, onClose }: Props): JSX.Ele
     let cancelled = false;
     void window.api.content.getState(product.id).then((state) => {
       if (cancelled || !state?.trackUrl) return;
+      // ファイルの版（?v=…）は比べない。圧縮し直しても、同じ名前の曲なら続きから
+      const bare = (url: string): string => url.split('?')[0];
+      const saved = bare(state.trackUrl);
       for (const [gi, g] of groups.entries()) {
-        const ti = g.tracks.findIndex((tItem) => tItem.url === state.trackUrl);
+        const ti = g.tracks.findIndex((tItem) => bare(tItem.url) === saved);
         if (ti >= 0) {
           setGroupIdx(gi);
           setTrackIdx(ti);

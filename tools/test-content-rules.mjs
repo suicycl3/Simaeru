@@ -199,6 +199,7 @@ check('Range 末尾', proto.parseRange('bytes=-100', 1000), { start: 900, end: 9
 check('Range はみ出しは null', proto.parseRange('bytes=2000-', 1000), null);
 const url = proto.archiveEntryUrl('C:\\Lib\\作品.zip', '台本/01 [SE].pdf');
 check('URL の往復', proto.parseLocalUrl(url), { kind: 'entry', archive: 'C:\\Lib\\作品.zip', entry: '台本/01 [SE].pdf' });
+check('ファイルの版が付いていても読める', proto.parseLocalUrl(proto.archiveEntryUrl('C:\\Lib\\作品.zip', 'a.jpg', { size: 10, mtimeMs: 1.5 })), { kind: 'entry', archive: 'C:\\Lib\\作品.zip', entry: 'a.jpg' });
 
 console.log('\n== 導入済みプログラムとの近さ ==');
 check('同名は1', rules.titleSimilarity('ひだまりの向こうがわ', 'ひだまりの向こうがわ'), 1);

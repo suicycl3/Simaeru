@@ -264,13 +264,14 @@ export async function buildContentIndex(
       continue;
     }
     if (isSecondaryPart(file.path)) continue;
+    const stamp = { size: stat.size, mtimeMs: stat.mtimeMs };
     if (isArchiveFile(file.path)) {
       // 展開済みなら中身はそちらで並べる（同じ中身を二重に並べない）。概要だけは出す
       const extracted = extractedFrom(file.path);
       const hasExtracted = !!extracted && (await exists(extracted.path));
       try {
         const listing = await listArchiveEntries(file.path, sevenZip);
-        sources.push({ path: file.path, kind: 'archive' });
+        sources.push({ path: file.path, kind: 'archive', stamp });
         const before = sink.audio.length;
         const facts = listing.entries.map((e) => ({ rel: e.path, size: e.size, isDir: e.isDir }));
         const wav = hasExtracted
@@ -278,7 +279,7 @@ export async function buildContentIndex(
               wavCount: facts.filter((f) => !f.isDir && extOf(f.rel) === '.wav').length,
               wavBytes: facts.filter((f) => !f.isDir && extOf(f.rel) === '.wav').reduce((s, f) => s + f.size, 0)
             }
-          : collect(sink, facts, file.path, true, (rel) => archiveEntryUrl(file.path, rel));
+          : collect(sink, facts, file.path, true, (rel) => archiveEntryUrl(file.path, rel, stamp));
         if (sink.audio.length > before) audioInArchive = true;
         if (!hasExtracted) addLossy(file.path, true, facts);
         const fileEntries = listing.entries.filter((e) => !e.isDir);
@@ -298,11 +299,11 @@ export async function buildContentIndex(
       continue;
     }
     // 単体のファイル（PDF や mp4 をそのまま落とした作品）
-    sources.push({ path: file.path, kind: 'file' });
+    sources.push({ path: file.path, kind: 'file', stamp });
     const dir = path.dirname(file.path);
     addPdfImages(file.path, true, [{ path: path.basename(file.path), size: stat.size }]);
     collect(sink, [{ rel: path.basename(file.path), size: stat.size, isDir: false }], dir, false, (rel) =>
-      fileUrl(path.join(dir, rel))
+      fileUrl(path.join(dir, rel), stamp)
     );
   }
 

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import type { ContentIndex, PostProcessSettings, Product,
+import type { ContentEntry, ContentIndex, PostProcessSettings, Product,
   Playlist
 } from '@shared/types';
 import { Cover } from './LibraryGrid';
@@ -16,6 +16,19 @@ import MediaViewer, { type ViewerMode } from './viewer/MediaViewer';
 
 import { locale, t } from '@shared/i18n';
 import { storedLabel } from '../lib/labels';
+
+/** ビューアの種類ごとに並べるファイル */
+function viewerEntries(mode: ViewerMode, index: ContentIndex): ContentEntry[] {
+  if (mode === 'images') return index.images;
+  if (mode === 'video') return index.videos;
+  return index.documents.filter((d) => d.name.toLowerCase().endsWith('.pdf'));
+}
+
+/** 同じ中身の一覧か。URL にファイルの版が付いていない古い一覧とは、名前だけを比べる */
+function sameEntries(a: ContentEntry[], b: ContentEntry[]): boolean {
+  return a.length === b.length && a.every((e, i) => e.url === b[i].url || (!e.url.includes('?') && e.url === b[i].url.split('?')[0]));
+}
+
 interface DoujinDetail {
   fileSize: string | null;
   deliveryDate: string | null;
@@ -165,7 +178,25 @@ export default function DetailPanel({
   }, [product.id, playlists]);
   const inPlaylists = playlists.filter((p) => inPlaylistIds.includes(p.id));
   const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null);
-  const [viewer, setViewer] = useState<{ mode: ViewerMode; index: ContentIndex; start: number } | null>(null);
+  const [viewer, setViewer] = useState<{ mode: ViewerMode; index: ContentIndex; start: number; round?: number } | null>(null);
+  // 開いているあいだにファイルが差し替えられたら（圧縮し直した zip など）、新しい一覧で開き直す。
+  // 前の一覧のままでは、名前の変わったページを読めない。ページは覚えている位置に戻る
+  const viewerOpen = viewer !== null;
+  useEffect(() => {
+    if (!viewerOpen) return;
+    let cancelled = false;
+    const off = window.api.on.contentUpdated((p) => {
+      if (p.productRef !== product.id) return;
+      void window.api.content.index(product.id).then((index) => {
+        if (cancelled) return;
+        setViewer((v) => (v && !sameEntries(viewerEntries(v.mode, v.index), viewerEntries(v.mode, index)) ? { mode: v.mode, index, start: 0, round: (v.round ?? 0) + 1 } : v));
+      });
+    });
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, [product.id, viewerOpen]);
   /** ダウンロード済みの作品で「アプリでダウンロード」を押したときの確認 */
   const [redownloadAsk, setRedownloadAsk] = useState(false);
   /** 動画の「アプリでダウンロード」で画質を選んでいる途中なら、選んでいる画質の印 */
@@ -745,15 +776,10 @@ export default function DetailPanel({
       {player && <VoicePlayer product={product} index={player} onClose={() => setPlayer(null)} />}
       {viewer && (
         <MediaViewer
+          key={viewer.round ?? 0}
           product={product}
           mode={viewer.mode}
-          entries={
-            viewer.mode === 'images'
-              ? viewer.index.images
-              : viewer.mode === 'video'
-                ? viewer.index.videos
-                : viewer.index.documents.filter((d) => d.name.toLowerCase().endsWith('.pdf'))
-          }
+          entries={viewerEntries(viewer.mode, viewer.index)}
           startIndex={viewer.start}
           subtitles={viewer.mode === 'video' ? viewer.index.subtitles : undefined}
           onClose={() => setViewer(null)}

@@ -769,7 +769,13 @@ export interface AudioGroup {
 export interface ContentIndex {
   productRef: number;
   /** 展開済みフォルダ・アーカイブ・単体ファイル */
-  sources: Array<{ path: string; kind: 'folder' | 'archive' | 'file'; error?: string }>;
+  sources: Array<{
+    path: string;
+    kind: 'folder' | 'archive' | 'file';
+    error?: string;
+    /** 読んだときのファイルの大きさと更新日時（フォルダには付けない）。あとで差し替えられたことに気づくため */
+    stamp?: { size: number; mtimeMs: number };
+  }>;
   audioGroups: AudioGroup[];
   /** 台本・読み物（pdf / txt / html / 台本フォルダの画像） */
   documents: ContentEntry[];

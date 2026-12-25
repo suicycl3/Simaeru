@@ -10,6 +10,9 @@ import { retryTransient } from '../fsRetry';
  *   mylib://f/<base64url(実パス)>                     … ファイル（Range 対応。音声のシークに要る）
  *   mylib://a/<base64url(アーカイブ)>/<base64url(中のパス)> … アーカイブの中の1ファイル（7-Zip で流す）
  *
+ * 後ろの `?v=…` はファイルの版（大きさと更新日時）。読み出しには使わない。同じ名前で差し替えられたときに
+ * 別の URL にして、画面側が覚えている前の画像や縮小画像を出さないようにする。
+ *
  * **台帳（local_files）に載っているパスとその配下しか読ませない。**
  * レンダラから任意のファイルを読めてしまうと、ページに不正な内容が紛れたときの被害が大きいため。
  */
@@ -24,12 +27,20 @@ export const LOCAL_SCHEME_PRIVILEGES = {
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
 const unb64 = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 
-export function fileUrl(absPath: string): string {
-  return `${LOCAL_SCHEME}://f/${b64(absPath)}`;
+export interface FileStamp {
+  size: number;
+  mtimeMs: number;
 }
 
-export function archiveEntryUrl(archivePath: string, entryPath: string): string {
-  return `${LOCAL_SCHEME}://a/${b64(archivePath)}/${b64(entryPath)}`;
+const versionQuery = (stamp?: FileStamp): string =>
+  stamp ? `?v=${stamp.size.toString(36)}-${Math.round(stamp.mtimeMs).toString(36)}` : '';
+
+export function fileUrl(absPath: string, stamp?: FileStamp): string {
+  return `${LOCAL_SCHEME}://f/${b64(absPath)}${versionQuery(stamp)}`;
+}
+
+export function archiveEntryUrl(archivePath: string, entryPath: string, stamp?: FileStamp): string {
+  return `${LOCAL_SCHEME}://a/${b64(archivePath)}/${b64(entryPath)}${versionQuery(stamp)}`;
 }
 
 export function parseLocalUrl(

@@ -16,6 +16,7 @@ import { buildContentIndex } from './contentIndex';
  * - ダウンロード・展開・FLAC 変換・取り込み・移動のあとに作り直す（裏で1件ずつ）
  * - 詳細を開いたら作り置きをすぐ返す。台帳が変わっていたら（signature 不一致）裏で作り直して知らせる
  * - ファイルの有無は、開いたときに「開かずに」確かめる（fs.access は検査を待たされない）
+ * - アプリの外で差し替えられたファイル（自分で圧縮し直した zip など）は、大きさと更新日時の違いで気づいて作り直す
  */
 
 export interface CachedContent {
@@ -49,9 +50,10 @@ export class ContentCache {
    * v5: 「セリフあり」「TEXT」などのフォルダを台本と誤らないようにした（画像の振り分け）
    * v6: おまけの音声だけでは台本扱いにしない・差分フォルダの隣の「TEXT」は画像・単語の途中の no / text を見ない
    * v7: 画像にできる PDF（pdfImages）を足した
+   * v8: ファイルの大きさ・更新日時（sources の stamp）と、URL の版を足した
    */
   private signature(productRef: number): string {
-    return `v7|${this.opts.repo.localFileSignature(productRef)}`;
+    return `v8|${this.opts.repo.localFileSignature(productRef)}`;
   }
 
   /** 作り置きを返す。無ければ null（呼び出し側が build を待つ） */
@@ -78,8 +80,41 @@ export class ContentCache {
     }
   }
 
-  /** 作り置きがあればそれを、無ければ作ってから返す */
+  /**
+   * 作り置きを作ったあとに、アプリの外でファイルが差し替えられたか。開かずに、大きさと更新日時だけを見る。
+   * 台帳の大きさも実物に合わせる（画面の容量の表示と、作り置きの印に使っている）。
+   * フォルダは見ない（ゲームのセーブなどで、中身の一覧と関係なく更新日時が変わる）。
+   */
+  private async replacedOutside(productRef: number): Promise<boolean> {
+    const repo = this.opts.repo;
+    const stamps = new Map<string, { size: number; mtimeMs: number }>();
+    try {
+      const index = JSON.parse(repo.getContentCache(productRef)?.indexJson ?? 'null') as ContentIndex | null;
+      for (const s of index?.sources ?? []) if (s.stamp) stamps.set(s.path, s.stamp);
+    } catch {
+      // 壊れた作り置きは get が作り直す
+    }
+    const found = await Promise.all(
+      repo.localFiles(productRef).map(async (f) => {
+        if (f.missingAt) return false;
+        const st = await fs.stat(f.path).catch(() => null);
+        if (!st?.isFile()) return false;
+        const known = stamps.get(f.path);
+        // 版を覚えていない古い作り置きは、台帳の大きさと比べる
+        const replaced = known ? known.size !== st.size || known.mtimeMs !== st.mtimeMs : f.sizeBytes !== null && f.sizeBytes !== st.size;
+        if (replaced && f.sizeBytes !== st.size) repo.updateLocalFileSize(f.path, st.size);
+        return replaced;
+      })
+    );
+    return found.includes(true);
+  }
+
+  /**
+   * 作り置きがあればそれを、無ければ作ってから返す。
+   * ファイルが差し替えられていたら、作り直してから返す（前の一覧の名前では、今のアーカイブから取り出せない）
+   */
   async getOrBuild(productRef: number): Promise<CachedContent> {
+    if (await this.replacedOutside(productRef)) return this.build(productRef);
     return this.get(productRef) ?? this.build(productRef);
   }
 
@@ -137,7 +172,7 @@ export class ContentCache {
   }
 
   /**
-   * 詳細を開いたときの確認。ファイルがあるかだけを「開かずに」見て、変わっていれば台帳を直して作り直す。
+   * 詳細を開いたとき・窓に戻ってきたときの確認。ファイルの有無と差し替えを「開かずに」見て、変わっていれば台帳を直して作り直す。
    * @returns 変わったものがあったか
    */
   async verify(productRef: number): Promise<boolean> {
@@ -152,6 +187,7 @@ export class ContentCache {
       repo.setLocalFileMissing(f.id, exists ? null : Date.now());
       changed = true;
     }
+    if (await this.replacedOutside(productRef)) changed = true;
     // 作り置きが無い、または「手元にファイルがあるのに中身が空」の作り置きなら作り直す
     const cached = changed ? null : this.get(productRef);
     const hasFiles = repo.localFiles(productRef).some((f) => !f.missingAt);
@@ -176,6 +212,7 @@ export class ContentCache {
     for (const [i, productRef] of products.entries()) {
       onProgress(i, products.length, repo.getProduct(productRef)?.title ?? null);
       try {
+        await this.replacedOutside(productRef); // 台帳の大きさを実物に合わせる
         await this.build(productRef);
         this.opts.onUpdated(productRef);
       } catch {

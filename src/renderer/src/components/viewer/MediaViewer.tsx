@@ -677,7 +677,7 @@ function StageImage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt, state === 'ok' || state === 'error']);
   // 読み直しのたびに URL を変える（同じ URL だと、失敗した結果を使い回されることがある）
-  const src = attempt === 0 ? url : `${url}?retry=${attempt}`;
+  const src = attempt === 0 ? url : `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}`;
   return (
     <>
       <img

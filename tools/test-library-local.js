@@ -310,6 +310,27 @@ app.whenReady().then(async () => {
     check('作り直しが済むと知らせる', updated.includes(voice));
     check('作り直した中身に増えたファイルが入る', cache.get(voice).index.audioGroups.length === 2 && cache.get(voice).fresh);
 
+    // アプリの外で圧縮し直した（同じ場所・同じ名前で、中のフォルダ構成が変わった）
+    {
+      const names = (c) => c.index.audioGroups.flatMap((g) => g.tracks.map((x) => x.relPath));
+      const urlOf = (c, rel) => c.index.audioGroups.flatMap((g) => g.tracks).find((x) => x.relPath === rel)?.url;
+      const ledger = () => repo.localFiles(voice).find((f) => f.path === extra).sizeBytes;
+      storedZip(extra, [{ name: '特典/後半/02.mp3', data: Buffer.alloc(1200, 3) }]);
+      const repacked = await cache.getOrBuild(voice);
+      check('圧縮し直した zip は、古い一覧を返さずに読み直す', names(repacked).includes('特典/後半/02.mp3') && !names(repacked).includes('特典/02.mp3'), names(repacked));
+      check('台帳の大きさも実物に合わせる', ledger() === fs.statSync(extra).size, ledger());
+      check('読み直したあとは作り置きを使う', cache.get(voice).fresh && (await cache.verify(voice)) === false);
+      // 名前も大きさも同じで、中身だけ違う
+      const before = urlOf(repacked, '特典/後半/02.mp3');
+      storedZip(extra, [{ name: '特典/後半/02.mp3', data: Buffer.alloc(1200, 9) }]);
+      fs.utimesSync(extra, new Date(), new Date(Date.now() + 5000));
+      updated.length = 0;
+      check('大きさが同じでも、更新日時の違いで気づく', (await cache.verify(voice)) === true);
+      for (let i = 0; i < 50 && !updated.includes(voice); i++) await new Promise((r) => setTimeout(r, 50));
+      const after = urlOf(cache.get(voice), '特典/後半/02.mp3');
+      check('差し替えたら URL が変わる（覚えている前の画像を使い回さない）', updated.includes(voice) && after && after !== before && after.split('?')[0] === before.split('?')[0], [before, after]);
+    }
+
     fs.rmSync(extra);
     const changed = await cache.verify(voice);
     check('開いたときの確認で、消えたファイルに気づく', changed === true && repo.localFiles(voice).find((f) => f.path === extra).missingAt !== null);
