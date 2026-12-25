@@ -45,6 +45,13 @@ export default function ViewerPrefsFields(): JSX.Element {
       <p className="muted detail__note">
         {t('ホイールを回し続けたり、キーを押し続けたりしたときに、どのくらいの間隔でページをめくるか。')}
       </p>
+      <label className="settings__row check">
+        <input type="checkbox" checked={prefs.autoNextFolder} onChange={(e) => setPrefs({ autoNextFolder: e.target.checked })} />
+        <span>{t('最後のページの次は次のフォルダへ進む')}</span>
+      </label>
+      <p className="muted detail__note">
+        {t('フォルダが分かれている作品（総集編など）で、最後のページからさらにめくると次のフォルダの最初のページへ、最初のページから戻ると前のフォルダの最後のページへ移ります。フォルダの順番は、ビューアの上のリストと同じです。')}
+      </p>
       <div className="settings__row">
         <span className="settings__label">{t('ホイールの向き')}</span>
         <select

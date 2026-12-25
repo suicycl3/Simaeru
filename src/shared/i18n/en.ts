@@ -983,6 +983,8 @@ export const en: Record<string, string> = {
   '画像ビューア': 'Image viewer',
   'ページ送りの速さ': 'Page turning speed',
   'ホイールを回し続けたり、キーを押し続けたりしたときに、どのくらいの間隔でページをめくるか。': 'How often pages turn while you keep scrolling the wheel or hold down a key.',
+  '最後のページの次は次のフォルダへ進む': 'Continue to the next folder after the last page',
+  'フォルダが分かれている作品（総集編など）で、最後のページからさらにめくると次のフォルダの最初のページへ、最初のページから戻ると前のフォルダの最後のページへ移ります。フォルダの順番は、ビューアの上のリストと同じです。': 'For titles split into folders (such as compilations), turning past the last page opens the first page of the next folder, and going back from the first page opens the last page of the previous folder. Folders follow the order of the list at the top of the viewer.',
   'ホイールの向き': 'Wheel direction',
   '下に回すと次のページ': 'Scroll down for the next page',
   '上に回すと次のページ（反転）': 'Scroll up for the next page (inverted)',

@@ -617,6 +617,64 @@ app.whenReady().then(async () => {
     await js(`void Object.assign(window.api.content, window.__viewerApi)`);
     if (await js(`!!document.querySelector('.detail')`)) await js(`document.querySelector('.detail__close').click()`);
     console.log('PASS UI-23: the image viewer keeps retrying a page that fails to load and shows it once it can be read');
+
+    // フォルダが分かれている作品（総集編など）: 設定を入れると、端からさらにめくって隣のフォルダへ続く。切なら端で止まる
+    const setViewerPrefs = (next) => js(`localStorage.setItem('viewer.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('viewer.prefs') || '{}'), ...${JSON.stringify(next)} }))`);
+    await js(`(() => {
+      const image = (folder, n) => ({ url: 'mylib://img/' + folder + '-' + n + '.png', relPath: folder + '/' + n + '.png', name: folder + '-' + n + '.png', size: 1, container: 'C:/fixture', inArchive: false });
+      window.__folderApi = { index: window.api.content.index, getState: window.api.content.getState };
+      window.api.content.getState = async () => null;
+      window.api.content.index = async (ref) => ({ ...(await window.__folderApi.index(ref)), images: [image('vol1', 1), image('vol1', 2), image('vol1', 3), image('vol2', 1), image('vol2', 2)] });
+    })()`);
+    const viewerFolder = `document.querySelector('.viewer__tools select')`;
+    const at = () => js(`[Number(${viewerFolder}.value), document.querySelector('.viewer__title').textContent.match(/vol\\d-\\d/)?.[0]]`);
+    const press = async (key) => { await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); 0`); await wait(120); };
+    const openFolders = async () => {
+      await js(`document.querySelector('.card').click()`);
+      await until(`Array.from(document.querySelectorAll('.detail__primary button')).some(b => b.textContent.includes('View images'))`);
+      await js(`Array.from(document.querySelectorAll('.detail__primary button')).find(b => b.textContent.includes('View images')).click()`);
+      await until(`!!${viewerFolder}`);
+      await wait(200);
+    };
+    const closeFolders = async () => {
+      await press('Escape');
+      await until(`!document.querySelector('.viewer')`);
+      if (await js(`!!document.querySelector('.detail')`)) await js(`document.querySelector('.detail__close').click()`);
+    };
+    await openFolders();
+    await press('End');
+    await press('PageDown');
+    assert.deepEqual(await at(), [0, 'vol1-3'], '既定（切）では最後のページで止まる');
+    await closeFolders();
+    await setViewerPrefs({ autoNextFolder: true });
+    await openFolders();
+    await press('PageUp');
+    assert.deepEqual(await at(), [0, 'vol1-1'], '最初のフォルダの最初より前には戻らない');
+    await press('End');
+    await press('PageDown');
+    assert.deepEqual(await at(), [1, 'vol2-1'], '次のフォルダの最初のページへ');
+    await until(`document.querySelector('.stage__img:not(.stage__img--behind)')?.src.includes('vol2-1')`);
+    await press('PageUp');
+    assert.deepEqual(await at(), [0, 'vol1-3'], '戻ると前のフォルダの最後のページへ');
+    await press('PageDown');
+    await press('End');
+    await press('PageDown');
+    assert.deepEqual(await at(), [1, 'vol2-2'], '最後のフォルダの最後で止まる');
+    // 見開き: 3 ページのフォルダは 1-2・3 の組。境目をまたいでも組がずれない
+    await press('s');
+    await press('Home');
+    await press('PageUp');
+    assert.deepEqual(await at(), [0, 'vol1-3'], '見開きで戻ると、最後の組の先頭へ');
+    await press('PageUp');
+    assert.deepEqual(await at(), [0, 'vol1-1']);
+    await press('PageDown');
+    await press('PageDown');
+    assert.deepEqual(await at(), [1, 'vol2-1'], '見開きで次のフォルダへ');
+    await press('s');
+    await closeFolders();
+    await setViewerPrefs({ autoNextFolder: false });
+    await js(`void Object.assign(window.api.content, window.__folderApi)`);
+    console.log('PASS UI-28: with the setting on, turning past the ends of a folder continues into the neighbouring folder');
     const usage = await js(`window.__usage`);
     assert.deepEqual(usage[0], ['beat', 'view'], `開いたら見ていると知らせる: ${JSON.stringify(usage)}`);
     assert.deepEqual(usage.at(-1), ['end', 'view', true], `閉じたら終わりを知らせる: ${JSON.stringify(usage)}`);

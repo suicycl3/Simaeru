@@ -196,6 +196,20 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
   const go = (delta: number): void => {
     turnedAt.current = Date.now();
     moved.current = true;
+    if (prefs.autoNextFolder) {
+      // 端からさらにめくったら、隣のフォルダへ続ける
+      if (delta > 0 && page + delta >= list.length && folderIdx + 1 < folders.length) {
+        setFolderIdx(folderIdx + 1);
+        setPage(0);
+        return;
+      }
+      if (delta < 0 && page === 0 && folderIdx > 0) {
+        // 見開きでは、前から順にめくったときと同じ組み合わせになるページへ
+        setFolderIdx(folderIdx - 1);
+        setPage(Math.floor((folders[folderIdx - 1].list.length - 1) / step) * step);
+        return;
+      }
+    }
     setPage((p) => Math.max(0, Math.min(list.length - 1, p + delta)));
   };
   /** 決まったページへ（Home・End・サムネイル） */
@@ -315,13 +329,16 @@ function ImageViewer({ product, entries, startIndex, onClose }: Omit<Props, 'mod
   // 前後のページを先読みしておく（進んでいる向きを先に）。閉じたら手放す
   const prefetcher = useMemo(() => new ImagePrefetcher(), []);
   useEffect(() => () => prefetcher.clear(), [prefetcher]);
-  const lastPage = useRef(page);
+  // 次のフォルダへ続けてめくる設定なら、フォルダの境目をまたいで先読みする
+  const flow = useMemo(() => (prefs.autoNextFolder ? folders.flatMap((f) => f.list) : list), [prefs.autoNextFolder, folders, list]);
+  const flowPage = prefs.autoNextFolder ? folders.slice(0, folderIdx).reduce((n, f) => n + f.list.length, 0) + page : page;
+  const lastPage = useRef(flowPage);
   const direction = useRef<1 | -1>(1);
   useEffect(() => {
-    if (page !== lastPage.current) direction.current = page < lastPage.current ? -1 : 1;
-    lastPage.current = page;
-    prefetcher.want(prefetchOrder(page, step, list.length, direction.current, (i) => list[i].size).map((i) => list[i].url));
-  }, [page, list, step, prefetcher]);
+    if (flowPage !== lastPage.current) direction.current = flowPage < lastPage.current ? -1 : 1;
+    lastPage.current = flowPage;
+    prefetcher.want(prefetchOrder(flowPage, step, flow.length, direction.current, (i) => flow[i].size).map((i) => flow[i].url));
+  }, [flowPage, flow, step, prefetcher]);
 
   /** 大きさを自前で決める表示か（原寸・全体（拡大）・高さ合わせ・拡大縮小）。全体・幅合わせの等倍は CSS に任せる */
   const sized = fit === 'original' || fit === 'fill' || fit === 'height' || zoom !== 1;

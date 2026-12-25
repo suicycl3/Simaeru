@@ -27,6 +27,8 @@ export interface ViewerPrefs {
   wheelInvert: boolean;
   /** ホイールを回し続けたり、キーを押し続けたりしたときの、ページをめくる最短の間隔（ミリ秒） */
   pageInterval: number;
+  /** 最後のページからさらにめくったら次のフォルダへ、最初のページから戻ったら前のフォルダへ移る */
+  autoNextFolder: boolean;
   /** 拡大の補間方式。smooth: バイキュービック（Chromium の標準） / pixelated: ニアレストネイバー（ドット絵・細かい文字向け） */
   smoothing: 'smooth' | 'pixelated';
   /** シャープ化の強さ（0: 切） */
@@ -54,7 +56,7 @@ export const PAGE_SPEEDS: Array<{ ms: number; label: string }> = [
   { ms: 800, label: t('とてもゆっくり') }
 ];
 
-export const DEFAULT_VIEWER_PREFS: ViewerPrefs = { imageFit: 'contain', wheelInvert: false, pageInterval: 250, smoothing: 'smooth', sharpen: 0, pdfMode: 'scroll', pdfSpread: 'off', pdfRtl: false };
+export const DEFAULT_VIEWER_PREFS: ViewerPrefs = { imageFit: 'contain', wheelInvert: false, pageInterval: 250, autoNextFolder: false, smoothing: 'smooth', sharpen: 0, pdfMode: 'scroll', pdfSpread: 'off', pdfRtl: false };
 
 export function readViewerPrefs(): ViewerPrefs {
   try {
@@ -64,6 +66,7 @@ export function readViewerPrefs(): ViewerPrefs {
       wheelInvert: typeof raw.wheelInvert === 'boolean' ? raw.wheelInvert : DEFAULT_VIEWER_PREFS.wheelInvert,
       pageInterval:
         typeof raw.pageInterval === 'number' && raw.pageInterval >= 0 ? raw.pageInterval : DEFAULT_VIEWER_PREFS.pageInterval,
+      autoNextFolder: raw.autoNextFolder === true,
       smoothing: raw.smoothing === 'pixelated' ? 'pixelated' : 'smooth',
       sharpen: raw.sharpen === 1 || raw.sharpen === 2 || raw.sharpen === 3 ? raw.sharpen : 0,
       pdfMode: raw.pdfMode === 'page' ? 'page' : 'scroll',
