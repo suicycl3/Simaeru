@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FlacOriginal, JobRow, PostProcessSettings, ToolStatus, ArchiveHandling, ArchiveWorkType, PdfStripType } from '@shared/types';
@@ -20,6 +22,7 @@ import {
 } from '../archive/sevenZip';
 import { listArchiveEntries } from '../archive/archiveAccess';
 import { extractInnoSetup, fitsBesideFolders, innoSlices, listInnoSetup, looksLikeInnoSetup } from '../archive/innoSetup';
+import { autorunTarget, extractMsi, isBootstrapper, listMsi, msiLeftovers, type MsiListing } from '../archive/msiSetup';
 import { readZipIndex } from '../archive/zipReader';
 import { convertTarget, estimateFlac, moveInto } from '../media/flac';
 import { moveItem } from '../download/relocate';
@@ -96,11 +99,13 @@ export interface ExtractOptions {
   innerOnly?: boolean;
 }
 
-/** 展開したフォルダの中に残った、包みの exe。sfx: 自己解凍書庫（7-Zip） / inno: Inno Setup のインストーラ（innounp） */
-interface InnerPacked {
-  file: string;
-  kind: 'sfx' | 'inno';
-}
+/**
+ * 展開したフォルダの中に残った、包みの exe・インストーラ。
+ * sfx: 自己解凍書庫（7-Zip） / inno: Inno Setup のインストーラ（innounp） / msi: Windows Installer（7-Zip）
+ */
+type InnerPacked =
+  | { file: string; kind: 'sfx' | 'inno' }
+  | { file: string; kind: 'msi'; listing: MsiListing; /** AUTORUN.INF が開く exe */ autorun: string | null };
 
 /** 中の exe を展開した結果。kept: exe（と続きの .bin）をごみ箱に入れられず残した / outside: インストール先の外に入るので取り出さなかった数 */
 interface Unwrapped {
@@ -124,6 +129,13 @@ const UNWRAP_TEXT = {
     done: (files: number) => t('中のインストーラ（Inno Setup）を展開しました（{files} ファイル）', { files }),
     failed: (reason: string) => t('中のインストーラ（Inno Setup）は展開できませんでした: {0}', { 0: reason }),
     kept: () => t('インストーラはごみ箱に入らなかったので残しています')
+  },
+  msi: {
+    running: () => t('中のインストーラ（Windows Installer）を展開中'),
+    alsoDone: () => t('中のインストーラ（Windows Installer）も展開しました'),
+    done: (files: number) => t('中のインストーラ（Windows Installer）を展開しました（{files} ファイル）', { files }),
+    failed: (reason: string) => t('中のインストーラ（Windows Installer）は展開できませんでした: {0}', { 0: reason }),
+    kept: () => t('インストーラはごみ箱に入らなかったので残しています')
   }
 } as const;
 
@@ -132,6 +144,19 @@ function unwrapNotes(u: Unwrapped): string[] {
     ...(u.outside > 0 ? [t('インストール先の外に入るファイル {count} 件（フォントなど）は取り出していません', { count: u.outside })] : []),
     ...(u.kept ? [UNWRAP_TEXT[u.kind].kept()] : [])
   ];
+}
+
+/** 2つのファイルの中身が同じか */
+async function sameContent(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([fs.stat(a), fs.stat(b)]);
+  if (!x.isFile() || !y.isFile() || x.size !== y.size) return false;
+  const digest = async (p: string): Promise<string> => {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(p)) hash.update(chunk as Buffer);
+    return hash.digest('hex');
+  };
+  const [p, q] = await Promise.all([digest(a), digest(b)]);
+  return p === q;
 }
 
 async function exists(p: string): Promise<boolean> {
@@ -328,7 +353,7 @@ export class JobRunner {
   }
 
   /**
-   * 展開したフォルダが「自己解凍の exe か Inno Setup のインストーラが1つあるだけ」なら、その exe。
+   * 展開したフォルダが「自己解凍の exe か Inno Setup のインストーラが1つあるだけ」なら、その exe（.msi のインストーラは innerMsi）。
    * exe が2つ以上あるときは、ゲーム本体などの exe かもしれないので null（触らない）。
    * exe のほかのファイル（readme・インストーラの続きの .bin）はあってよい。
    * フォルダ（パッチなどの添付）が並んでいてよいのは Inno Setup のインストーラだけで、フォルダの中に exe が無く、
@@ -339,6 +364,8 @@ export class JobRunner {
     if (!sevenZip && !innounp) return null;
     const items = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
     const dirs = items.filter((i) => i.isDirectory()).map((i) => i.name);
+    const msi = sevenZip ? await this.innerMsi(sevenZip, folder, dirs, items.filter((i) => i.isFile()).map((i) => i.name)) : null;
+    if (msi) return msi;
     const exes = items.filter((i) => i.isFile() && isSfxCandidate(i.name));
     if (exes.length !== 1) return null;
     const file = path.join(folder, exes[0].name);
@@ -364,9 +391,49 @@ export class JobRunner {
   }
 
   /**
+   * フォルダにあるのが Windows Installer（.msi）のインストーラ一式だけなら、その .msi。
+   * ほかにあってよい exe は、.msi を起動するだけのもの（setup.exe・AUTORUN.INF が開くもの）と、DirectX などのランタイムだけ。
+   * 中身に exe が無い（パッチなど）ものと、取り出すとほかのファイルやフォルダに名前がぶつかるものは触らない。
+   */
+  private async innerMsi(sevenZip: string, folder: string, dirs: string[], files: string[]): Promise<InnerPacked | null> {
+    const found = files.filter((n) => /\.msi$/i.test(n));
+    if (found.length !== 1) return null;
+    const file = path.join(folder, found[0]);
+    const stat = await fs.stat(file).catch(() => null);
+    if (!stat) return null;
+    const stamp = `${stat.size}:${stat.mtimeMs}`;
+    if (this.notSfx.get(file) === stamp) return null;
+    const inf = files.find((n) => /^autorun\.inf$/i.test(n));
+    const autorun = inf ? autorunTarget(new TextDecoder('shift_jis').decode(await fs.readFile(path.join(folder, inf)).catch(() => Buffer.alloc(0)))) : null;
+    if (files.some((n) => /\.exe$/i.test(n) && !isBootstrapper(n) && n.toLowerCase() !== autorun?.toLowerCase())) return null;
+    for (const dir of dirs) {
+      const inside = await fs.readdir(path.join(folder, dir), { recursive: true }).catch(() => null);
+      if (!inside || inside.some((name) => /\.exe$/i.test(name) && !isBootstrapper(path.basename(name)))) return null;
+    }
+    const listing = await listMsi(sevenZip, file).catch(() => null);
+    if (listing && fitsBesideFolders(listing.app, dirs) && (await this.fitsBesideFiles(folder, listing, files))) {
+      return { file, kind: 'msi', listing, autorun };
+    }
+    this.notSfx.set(file, stamp);
+    return null;
+  }
+
+  /** 一番上に出るものが、いまあるファイルとぶつからないか。同じ大きさの同じ名前（同梱の readme など）は、あとで中身を比べる */
+  private async fitsBesideFiles(folder: string, listing: MsiListing, files: string[]): Promise<boolean> {
+    const here = new Map(files.map((n) => [n.toLowerCase(), n]));
+    for (const e of listing.app) {
+      const same = here.get(e.path.split('/')[0].toLowerCase());
+      if (same === undefined) continue;
+      if (e.path.includes('/')) return false;
+      if ((await fs.stat(path.join(folder, same)).catch(() => null))?.size !== e.size) return false;
+    }
+    return true;
+  }
+
+  /**
    * 展開したフォルダの中の自己解凍の exe・インストーラを、そのフォルダに展開して exe はごみ箱へ入れる。
    * **exe は実行しない**（7-Zip・innounp で取り出す）。インストーラは、インストール先（{app}）に入るものだけを取り出し、
-   * 続きの .bin（setup-1.bin など）も一緒にごみ箱へ入れる。
+   * 続きの .bin（setup-1.bin など）や、.msi の CAB・setup.exe も一緒にごみ箱へ入れる。
    * 中身が「フォルダ1つだけ」なら1段上げる（ふつうの展開と同じ。インストーラは除く）。名前がぶつかったら「名前 (2)」にする。
    * @returns 展開しなかったら null
    */
@@ -375,7 +442,7 @@ export class JobRunner {
     if (!inner) return null;
     const { file, kind } = inner;
     const tools = this.tools();
-    const exe = kind === 'sfx' ? tools.sevenZip : tools.innounp;
+    const exe = kind === 'inno' ? tools.innounp : tools.sevenZip;
     if (!exe) return null;
     const label = UNWRAP_TEXT[kind].running();
     this.progress(jobId, 0.95, label);
@@ -383,7 +450,11 @@ export class JobRunner {
     let expected: number;
     let needed: number;
     let outside = 0;
-    if (kind === 'sfx') {
+    if (inner.kind === 'msi') {
+      expected = inner.listing.app.length;
+      needed = inner.listing.app.reduce((s, e) => s + e.size, 0);
+      outside = inner.listing.outside;
+    } else if (kind === 'sfx') {
       const listing = await listArchiveEntries(file, exe);
       expected = listing.entries.filter((e) => !e.isDir).length;
       needed = listing.entries.reduce((s, e) => s + e.size, 0);
@@ -402,7 +473,9 @@ export class JobRunner {
     }
     const onProgress = (fraction: number): void => this.progress(jobId, 0.95 + fraction * 0.04, label);
     const extract = (dest: string): Promise<void> =>
-      kind === 'sfx'
+      inner.kind === 'msi'
+        ? extractMsi(exe, file, dest, inner.listing, { signal, onProgress })
+        : kind === 'sfx'
         ? extractArchive(exe, file, dest, { signal, onProgress })
         : extractInnoSetup(exe, file, dest, { total: expected, signal, onProgress });
     const workTemp = path.join(this.opts.workDir, `job-${jobId}`, 'inner');
@@ -425,7 +498,19 @@ export class JobRunner {
       const top = await fs.readdir(temp, { withFileTypes: true });
       // インストーラの中身はインストール先そのものの並びなので、そのまま置く
       const from = kind === 'sfx' && top.length === 1 && top[0].isDirectory() ? path.join(temp, top[0].name) : temp;
-      for (const name of await fs.readdir(from)) {
+      const names = await fs.readdir(from);
+      if (kind === 'msi') {
+        // 名前を変えて置くと動かなくなるので、置く前に全部確かめる。同じ中身のもの（同梱の readme）は置かなくてよい
+        for (const name of [...names]) {
+          const target = path.join(folder, name);
+          if (!(await exists(target))) continue;
+          if (!(await sameContent(path.join(from, name), target))) {
+            throw new Error(t('同じ名前の別のファイルがあるため、やめました: {0}', { 0: name }));
+          }
+          names.splice(names.indexOf(name), 1);
+        }
+      }
+      for (const name of names) {
         const target = path.join(folder, name);
         await moveInto(path.join(from, name), (await exists(target)) ? await uniqueFile(target) : target);
       }
@@ -433,7 +518,13 @@ export class JobRunner {
       await fs.rm(temp, { recursive: true, force: true }).catch(() => undefined);
       await fs.rm(path.dirname(workTemp), { recursive: true, force: true }).catch(() => undefined);
     }
-    const leftovers = [file];
+    const leftovers = inner.kind === 'msi' ? [] : [file];
+    if (inner.kind === 'msi') {
+      // 取り出したものと同じ名前のもの（ゲームに付いてきた setup.exe など）は、ごみ箱へ入れない
+      const placed = new Set(inner.listing.app.map((e) => e.path.toLowerCase()));
+      const names = (await fs.readdir(folder).catch(() => [] as string[])).filter((n) => !placed.has(n.toLowerCase()));
+      leftovers.push(...msiLeftovers(file, inner.listing, names, inner.autorun).map((n) => path.join(folder, n)));
+    }
     if (kind === 'inno') {
       const names = await fs.readdir(folder).catch(() => [] as string[]);
       leftovers.push(...innoSlices(file, names).map((n) => path.join(folder, n)));

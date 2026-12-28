@@ -216,6 +216,8 @@ export interface ExtractOptions {
   signal?: AbortSignal;
   /** これに書いたファイル（アーカイブの中のパス、1行1件、UTF-8）だけを展開する */
   includeListFile?: string;
+  /** 形式を決め打ちで開く（`cab` `Compound` など）。空なら拡張子と中身から 7-Zip が決める */
+  type?: string;
 }
 
 /**
@@ -230,6 +232,7 @@ export async function extractArchive(exe: string, file: string, dest: string, op
       exe,
       [
         'x', '-y', '-bsp1', '-bso0', '-bse2', ...args, `-o${dest}`,
+        ...(opts.type ? [`-t${opts.type}`] : []),
         ...(opts.includeListFile ? ['-spd', `-i@${opts.includeListFile}`] : []),
         '--', file
       ],

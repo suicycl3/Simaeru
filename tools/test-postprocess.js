@@ -859,6 +859,42 @@ app.whenReady().then(async () => {
         log('  -- SIMAERU_TEST_INNO / SIMAERU_TEST_INNOUNP が無いので、Inno Setup の確認はしません');
       }
 
+      // Windows Installer（.msi）のインストーラ。手元のインストーラのフォルダを指定したときだけ確かめる（元のフォルダは写して使う）
+      //   SIMAERU_TEST_MSI=<フォルダ>（複数なら ; で区切る）
+      const msiDirs = (process.env.SIMAERU_TEST_MSI ?? '').split(';').filter((d) => d && fs.existsSync(d));
+      if (msiDirs.length > 0) {
+        log('\n== インストーラ（Windows Installer）の中身を取り出す ==');
+        const { listMsi } = build('src/main/archive/msiSetup.ts', 'msiSetup.cjs');
+        for (const [i, source] of msiDirs.entries()) {
+          const id = `RJMSI${i}`;
+          const dir = path.join(work, 'lib', 'インストーラ', id);
+          fs.cpSync(source, dir, { recursive: true });
+          const original = fs.readdirSync(dir);
+          const msiName = original.find((n) => /\.msi$/i.test(n));
+          const listed = await listMsi(tools.sevenZip, path.join(dir, msiName));
+          check(`${msiName}: 一覧を読める`, listed && listed.app.some((e) => /\.exe$/i.test(e.path)), listed && listed.app.length);
+          const pid = addProduct(id, 'game');
+          repo.addLocalFile({ productRef: pid, path: dir, sizeBytes: 1, kind: 'folder', source: 'extract', derivedFrom: `${dir}.zip` });
+          runner.saveSettings({ autoExtract: false });
+          await runner.extractDownloadedSelfExtracting();
+          check('自動で展開しない設定なら触らない', repo.jobsForProduct(pid).length === 0);
+          runner.saveSettings({ autoExtract: true });
+          const before = trashed.length;
+          await runner.extractDownloadedSelfExtracting();
+          const jobs = repo.jobsForProduct(pid);
+          check('.msi が残ったフォルダの展開を積む', jobs.length === 1 && jobs[0].source === dir, jobs.map((j) => [j.kind, j.source]));
+          const done = await jobDone(jobs[0].id, 600000);
+          check('済んだと知らせる', done.state === 'done' && /インストーラ（Windows Installer）を展開しました/.test(done.message), [done.state, done.error, done.message]);
+          check('全部が元の名前と大きさで並ぶ', listed.app.every((e) => fs.statSync(path.join(dir, e.path), { throwIfNoEntry: false })?.size === e.size));
+          const gone = trashed.slice(before).map((p) => path.basename(p));
+          check('.msi はごみ箱へ入れ、フォルダと readme は残す', gone.includes(msiName) && original.filter((n) => !gone.includes(n)).every((n) => fs.existsSync(path.join(dir, n))), gone);
+          check('作業用のフォルダを残さない', !fs.readdirSync(dir).some((n) => /^\.(msi|streams)|\.extracting$/.test(n)), fs.readdirSync(dir));
+          check('済んだあとの確認では積み直さない', (await runner.extractDownloadedSelfExtracting()) === 0);
+        }
+      } else {
+        log('  -- SIMAERU_TEST_MSI が無いので、Windows Installer の確認はしません');
+      }
+
       // 圧縮のまま持つ作品は、自動 FLAC が有効で WAV が多ければ zip の作り直しを積む
       if (voiceZip && tools.ffmpeg) {
         const vid = addProduct('RJAUTOV', 'voice');
