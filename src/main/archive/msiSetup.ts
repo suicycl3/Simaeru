@@ -145,6 +145,12 @@ const isSafeName = (name: string): boolean =>
   // eslint-disable-next-line no-control-regex
   name !== '' && !/^\.+$/.test(name) && !/[\\/:*?"<>|\x00-\x1f]/.test(name) && !/[. ]$/.test(name);
 
+/** extractMsi が取り出し先に作る作業用の名前。同じ名前のものが中にあると混ざる */
+const RAW_DIR = '.msi';
+const STREAMS_DIR = '.streams';
+const STREAMS_LIST = '.streams.txt';
+const WORK_NAMES = new Set([RAW_DIR, STREAMS_DIR, STREAMS_LIST]);
+
 /**
  * 表から、どのファイルをどこへ置くかを決める。
  * @returns 表のとおりに置けると言い切れないとき（読めない・CAB に入っていない・ほかの後処理が要る）は null
@@ -190,7 +196,10 @@ export function planMsi(tables: MsiTables): MsiListing | null {
     }
     // 0x2000: 圧縮せずに .msi の横へ置いてあるファイル
     if (Number(f.Attributes ?? 0) & 0x2000) return null;
-    placed.push({ key: String(f.File), name, size: Number(f.FileSize ?? 0), names: at.names, ids: at.ids, inProgramFiles: at.anchor !== 'TARGETDIR' });
+    // 識別子も、CAB から出したファイルを探すパスになる（`..\` を含むと、作業フォルダの外のファイルを移してしまう）
+    const key = String(f.File ?? '');
+    if (!isSafeName(key)) return null;
+    placed.push({ key, name, size: Number(f.FileSize ?? 0), names: at.names, ids: at.ids, inProgramFiles: at.anchor !== 'TARGETDIR' });
   }
   if (placed.length === 0) return null;
   // 2通りの起点に分かれていると、どちらがゲームのフォルダか決められない
@@ -210,6 +219,7 @@ export function planMsi(tables: MsiTables): MsiListing | null {
   }
 
   const app = placed.map((p): MsiEntry => ({ key: p.key, path: [...p.names.slice(drop), p.name].join('/'), size: p.size }));
+  if (app.some((e) => WORK_NAMES.has(e.path.split('/')[0].toLowerCase()))) return null;
   // 条件で入れ分けるもの（OS ごとに違うファイルを同じ名前で置くなど）は、どれを置くか決められない
   if (new Set(app.map((e) => e.path.toLowerCase())).size !== app.length) return null;
   // CAB から出したときに Windows の上で重なる識別子（大文字小文字だけの違い）
@@ -275,7 +285,7 @@ export async function extractMsi(
   listing: MsiListing,
   opts: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}
 ): Promise<void> {
-  const raw = path.join(dest, '.msi');
+  const raw = path.join(dest, RAW_DIR);
   await fs.mkdir(raw, { recursive: true });
   const { cabinets } = listing;
   for (const [i, cab] of cabinets.entries()) {
@@ -285,8 +295,8 @@ export async function extractMsi(
     // 中の CAB が1つなら、.msi をそのまま CAB として開ける（いったん書き出すと、空きが倍要る）
     else if (cabinets.length === 1) await extractArchive(exe, file, raw, options);
     else {
-      const streams = path.join(dest, '.streams');
-      const list = path.join(dest, '.streams.txt');
+      const streams = path.join(dest, STREAMS_DIR);
+      const list = path.join(dest, STREAMS_LIST);
       await fs.writeFile(list, cab.name, 'utf8');
       await extractArchive(exe, file, streams, { signal: opts.signal, type: 'Compound', includeListFile: list });
       await extractArchive(exe, path.join(streams, cab.name), raw, options);

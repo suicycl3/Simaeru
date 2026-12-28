@@ -136,6 +136,21 @@ try {
   await refuse('フォルダの輪', { Directory: [['TARGETDIR', null, 'SourceDir'], ['_D', '_A', 'd'], ['_A', '_D', 'a']] });
   await refuse('同じ場所に2つ（条件で入れ分ける）', { File: [['_1', 'c0', 'a.exe', 1, null, 1], ['_2', 'c0', 'A.EXE', 1, null, 2]] });
   await refuse('識別子が大文字小文字だけ違う', { File: [['_a', 'c0', 'a.exe', 1, null, 1], ['_A', 'c0', 'b.exe', 1, null, 2]] });
+  // File 表の識別子は、CAB から出したファイルを探すパスになる
+  const accepted = [];
+  for (const key of ['..\\..\\x.exe', '../x.exe', 'a\\b', 'a/b', '\\x.exe', 'C:x.exe', 'C:\\x.exe', '\\\\host\\share\\x', '..', '.', 'x.', '']) {
+    if ((await plan({ ...studio, File: [[key, 'c0', 'a.exe', 1, null, 1]] })) !== null) accepted.push(key);
+  }
+  assert.deepEqual(accepted, [], '識別子が作業フォルダの外を指す');
+  // 取り出しの作業に使う名前（dest/.msi・.streams・.streams.txt）
+  const clash = [];
+  for (const name of ['.msi', '.MSI', '.streams', '.streams.txt']) {
+    if ((await plan({ ...studio, File: [['_1', 'c0', name, 1, null, 1]] })) !== null) clash.push(name);
+    const Directory = [['TARGETDIR', null, 'SourceDir'], ['_D', 'TARGETDIR', name], ['_A', '_D', 'a']];
+    if ((await plan({ ...studio, Directory })) !== null) clash.push(`${name}/`);
+  }
+  assert.deepEqual(clash, [], '作業用のフォルダと混ざる名前');
+  assert.deepEqual(paths(await plan({ ...studio, File: [['F1_x.msi', 'c0', 'x.msi', 1, null, 1]] })), ['x.msi'], 'ふつうの識別子と名前は通す');
   await refuse('圧縮されていないファイル', { File: [['_1', 'c0', 'a.exe', 1, 0x2000, 1]] });
   await refuse('設定ファイルを書く', { IniFile: [['ini']] });
   await refuse('CAB の名前が外を指す', { Media: [[1, 1, '..\\x.cab']] });
